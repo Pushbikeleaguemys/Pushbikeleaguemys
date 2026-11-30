@@ -23,6 +23,7 @@ var REG_HEAD = ['Timestamp','UID','Email','Email Verified','Rider Name','Nicknam
 var C = {TS:1,UID:2,EMAIL:3,VER:4,NAME:5,NICK:6,TEAM:7,CODE:8,DOB:9,BIB:10,PARENT:11,PHONE:12,STATUS:13,RID:14};
 var TEAM_CODES = {CPB:'CorePushBike',KLR:'KL Rocket',ADD:'ADDA Cycle',JBR:'JB Rocket',RAF:'Rafa Kids',LIR:'Lion Rocket',M8:'M8',PRS:'RG Pro Selangor',FWN:'Fawn Speed',DKH:'Dark Horse',TOR:'Tornado Rider',SHK:'Sharkspeed'};
 var MAX_RIDERS_PER_EMAIL = 8;
+var CPB_RESERVED = 40;   // highest CPB number already used by riders built into the app
 var RIDER_DOMAIN = 'rider.pushbikeleague.my';
 // Admin login used by the app's Admin tab (same ID / password hash as the app). Needed to list + approve riders from the app.
 var REG_ADMIN_ID = 'admin';
@@ -58,6 +59,21 @@ function renameProSelangor(){
     var rng = sh.getRange(2, C.TEAM, last-1, 1);
     rng.setValues(rng.getValues().map(function(r){ return [r[0] === OLD ? NEW : r[0]]; }));
   });
+}
+
+// Run ONCE: a sign-up that was given CPB036-CPB040 clashes with a rider already in the app (e.g. Emma Eng = CPB036),
+// so their name never showed. This gives each of them the next free number (CPB041, CPB042 ...).
+function fixClashingIds(){
+  var sh = regSheet_(), last = sh.getLastRow(); if (last < 2) return;
+  for (var r = 2; r <= last; r++) {
+    var code = String(sh.getRange(r, C.CODE).getValue()).toUpperCase(), rid = String(sh.getRange(r, C.RID).getValue());
+    var m = rid.match(/^CPB(\d+)$/);
+    if (code === 'CPB' && m && +m[1] > 35 && +m[1] <= CPB_RESERVED) {
+      sh.getRange(r, C.RID).clearContent();
+      assignRid_(sh, r);
+      try { mirrorRow_(sh, r); } catch (err) {}
+    }
+  }
 }
 
 // ---- One tab per team: automatic copy of the master list ----
@@ -227,7 +243,7 @@ function assignRid_(sh, row){
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var last = sh.getLastRow(), ids = sh.getRange(2, C.RID, Math.max(last-1,1), 1).getValues(), max = 0;
-    if (code === 'CPB') max = 35;                       // CPB001-CPB035 are the pre-issued CorePushBike riders
+    if (code === 'CPB') max = CPB_RESERVED;             // CPB001-CPB040 already exist in the app (35 pre-issued + CPB036-040), so new CorePushBike sign-ups start at CPB041
     ids.forEach(function(x){ var m = String(x[0]).match(new RegExp('^'+code+'(\\d+)$')); if (m) max = Math.max(max, +m[1]); });
     sh.getRange(row, C.RID).setValue(code + ('000' + (max+1)).slice(-3));
   } finally { lock.releaseLock(); }
