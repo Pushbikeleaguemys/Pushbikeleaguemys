@@ -246,6 +246,8 @@ details.lg[open]>summary{border-radius:14px 14px 0 0}
 .adlg h2{margin:0 0 2px;font-size:20px}.adlg .sub{color:var(--muted);font-size:13px;margin:0 0 12px}
 .adlg label{display:block;font-size:13px;font-weight:600;margin-top:10px}
 .adlg input{width:100%;margin-top:5px;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px;box-sizing:border-box}
+.adlg select{width:100%;margin-top:5px;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px;box-sizing:border-box;color-scheme:dark}
+.adlg hr{border:0;border-top:1px solid var(--line);margin:16px 0 4px}
 .adlg button{font:inherit;font-weight:700;border-radius:10px;border:0;padding:12px;margin-top:12px;width:100%;cursor:pointer;background:var(--chip);color:var(--ink)}
 .adlg button.p{background:#ffd23f;color:#111}
 .adlg .msg{font-size:13px;min-height:18px;margin-top:8px;color:#ff8a80}.adlg .msg.ok{color:#8fe388}
@@ -2235,6 +2237,7 @@ try{window.__cpbOT();}catch(_){}
 var CFG={apiKey:"AIzaSyCbnx37DZ_qn24snAHTptXkvkzh5nHNqdU",authDomain:"pushbike-leaguemy.firebaseapp.com",projectId:"pushbike-leaguemy",storageBucket:"pushbike-leaguemy.firebasestorage.app",messagingSenderId:"200431257161",appId:"1:200431257161:web:81d19aacfc09667f566198"};
 var RD="rider.pushbikeleague.my",SDK="https://www.gstatic.com/firebasejs/10.14.1/",FBP=null;
 var TEAMS={CPB:"CorePushBike",KLR:"KL Rocket",ADD:"ADDA Cycle",JBR:"JB Rocket",RAF:"Rafa Kids",LIR:"Lion Rocket",M8:"M8",PRS:"RG Pro Selangor",FWN:"Fawn Speed",DKH:"Dark Horse",TOR:"Tornado Rider",SHK:"Sharkspeed"};
+var TEAM_OPTS='<option value="" selected disabled>Choose team</option>'+Object.keys(TEAMS).map(function(c){return'<option value="'+c+'">'+TEAMS[c]+' ('+c+')</option>';}).join("");
 function toEmail(v){v=String(v||"").trim();return/^cpb\d{3}$/i.test(v)?v.toLowerCase()+"@"+RD:v.toLowerCase();}
 function isRider(u){return!!u&&new RegExp("^cpb\\d{3}@"+RD.replace(/\./g,"\\.")+"$","i").test(u.email||"");}
 function fb(){if(!FBP)FBP=Promise.all([import(SDK+"firebase-app.js"),import(SDK+"firebase-auth.js")]).then(function(m){var app=m[0].initializeApp(CFG),A=m[1];return{A:A,auth:A.getAuth(app)};});return FBP;}
@@ -2291,8 +2294,19 @@ function openAcct(){
   var team=U.team?(TEAMS[U.team]||U.team):"";
   d.innerHTML='<div class="box"><h2>'+e2((U.riders&&U.riders.length>1?U.riders.map(function(x){return x.riderId;}).join(" · "):U.riderId)||U.name||"My account")+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(team?' · '+e2(team):'')+'</p>'
    +'<form id="pwf"><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password <small>(min 6)</small><input type="password" name="n1" autocomplete="new-password" minlength="6" required></label><label>Confirm new password<input type="password" name="n2" autocomplete="new-password" required></label><div class="msg" id="pwm"></div><button class="p" type="submit">Change password</button></form>'
+   +((!isRider({email:U.email})&&(U.state==="member"||U.state==="pending"))?'<hr><button type="button" id="akid0">+ Add another rider (brother / sister)</button><form id="akf" hidden><label>Rider name<input name="rname" placeholder="Full name as on race entry" required></label><label>Nickname<input name="nick" placeholder="e.g. Speedy"></label><label>Team<select name="team" required>'+TEAM_OPTS+'</select></label><label>Date of birth<input name="dob" type="date" required></label><label>Bib no.<input name="bib" inputmode="numeric" placeholder="e.g. 27"></label><div class="msg" id="akm"></div><button class="p" type="submit">Submit rider for approval</button></form>':'')
    +'<button type="button" id="aout">Log out</button><button type="button" id="aclose">Close</button></div>';
   document.body.appendChild(d);
+  var k0=d.querySelector("#akid0"),kf=d.querySelector("#akf");
+  if(k0&&kf){k0.onclick=function(){kf.hidden=!kf.hidden;};
+    kf.addEventListener("submit",function(e){e.preventDefault();var km=d.querySelector("#akm"),el=kf.elements,code=el.team.value;km.className="msg";km.textContent="";
+      if(!TEAMS[code]){km.textContent="Please choose a team.";return;}
+      var b=kf.querySelector(".p");b.disabled=true;b.textContent="Please wait\u2026";
+      var rider={riderName:el.rname.value.trim(),nickname:el.nick.value.trim(),team:TEAMS[code],teamCode:code,dob:el.dob.value,bib:el.bib.value.trim()};
+      fb().then(function(x){return x.auth.currentUser.getIdToken();}).then(function(tk){return dbPost({action:"addrider",idToken:tk,rider:rider});})
+       .then(function(){km.className="msg ok";km.textContent="Sent. "+rider.riderName+" will appear after the organiser approves.";kf.reset();})
+       .catch(function(er){km.textContent=/unknown|bad/i.test(er&&er.message||"")?"The server needs the latest update. Please tell the organiser.":((er&&er.message)||"Could not add rider");})
+       .then(function(){b.disabled=false;b.textContent="Submit rider for approval";});});}
   d.addEventListener("click",function(e){if(e.target===d)closeAcct();});
   d.querySelector("#aclose").onclick=closeAcct;d.querySelector("#aout").onclick=doOut;
   var f=d.querySelector("#pwf"),m=d.querySelector("#pwm");

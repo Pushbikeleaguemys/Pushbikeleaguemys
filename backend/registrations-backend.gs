@@ -143,9 +143,35 @@ function iso_(v){
 function regHandle_(body){
   if (body && body.action === 'roster') return rosterOut_();   // public roster (also reachable here if doPost does not answer it first)
   if (body && (body.action === 'adminlist' || body.action === 'adminset')) return adminHandle_(body);
-  if (!body || (body.action !== 'register' && body.action !== 'mystatus')) return null;
+  if (!body || (body.action !== 'register' && body.action !== 'mystatus' && body.action !== 'addrider')) return null;
   var who = verifyToken_(body.idToken);
   if (!who) return {error:'bad token'};
+
+  // addrider: an already-registered parent adds another child (own row, Pending until approved)
+  if (body.action === 'addrider') {
+    var k = body.rider || {};
+    if (!TEAM_CODES[k.teamCode]) return {error:'bad team'};
+    if (!clean_(k.riderName)) return {error:'name needed'};
+    if (new RegExp('@'+RIDER_DOMAIN.replace(/\./g,'\\.')+'$','i').test(who.email)) return {error:'not allowed'};
+    var lockA = LockService.getScriptLock(); lockA.waitLock(20000);
+    var shA, mrA = 0, valsA = null, cntA = 0;
+    try {
+      shA = regSheet_();
+      var rowsA = acctRows_(shA, who.uid);
+      if (!rowsA.length) return {error:'register first'};
+      if (rowsA.length >= MAX_RIDERS_PER_EMAIL) return {error:'limit reached'};
+      var base = shA.getRange(rowsA[0], 1, 1, REG_HEAD.length).getValues()[0], maxN = 1;
+      rowsA.forEach(function(r){ var m = String(shA.getRange(r, C.UID).getValue()).match(/#(\d+)$/); if (m) maxN = Math.max(maxN, +m[1]); });
+      valsA = [new Date(), who.uid + '#' + (maxN+1), who.email, who.verified, clean_(k.riderName), clean_(k.nickname), TEAM_CODES[k.teamCode], k.teamCode,
+               clean_(k.dob,20), clean_(k.bib,10), base[C.PARENT-1], base[C.PHONE-1]];
+      shA.appendRow(valsA.concat(['Pending','']));
+      mrA = shA.getLastRow(); cntA = rowsA.length + 1;
+      shA.getRange(mrA, C.STATUS).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Pending','Approved','Rejected'],true).build());
+    } finally { lockA.releaseLock(); }
+    try { mirrorRow_(shA, mrA); } catch (err) {}
+    if (who.verified) { try { notifyAdmin_(valsA, 1); } catch (err) {} }
+    return {ok:true, status:'pending', count:cntA};
+  }
 
   if (body.action === 'register') {
     var p = body.profile || {};
