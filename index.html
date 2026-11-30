@@ -1389,7 +1389,7 @@ function mkTogglePin(id){
 }
 function mkOpen(id){
   var x=mkFind(id);if(!x)return;var ph=x.photos||[];
-  var wa=x.phone?'https://wa.me/'+x.phone+'?text='+encodeURIComponent("Hi, I'm interested in your "+x.title+" ("+rm(x.price)+") on the CorePushBike marketplace."):"";
+  var wa=x.phone?'https://wa.me/'+x.phone+'?text='+encodeURIComponent("Hi, I'm interested in your "+x.title+" ("+rm(x.price)+") on the PushbikeLeague Marketplace."):"";
   modal((ph.length?'<img class="mkmain" id="mk_main" src="'+ph[0]+'" alt="">'+(ph.length>1?'<div class="mkthumbs">'+ph.map(function(u,i){return'<button type="button" data-act="mk-thumb" data-i="'+i+'"><img src="'+u+'" alt=""></button>';}).join("")+'</div>':''):'<div class="mkimg" style="aspect-ratio:2/1;border-radius:14px">'+BOXICON+'</div>')
    +'<div class="mkprice">'+esc(rm(x.price))+'</div><h2 class="mh" style="margin:0 0 8px">'+esc(x.title)+'</h2>'
    +'<div class="mkrow"><span>Category</span><b>'+esc(mkCatLabel(x))+'</b></div>'+(x.brand?'<div class="mkrow"><span>Brand</span><b>'+esc(x.brand)+'</b></div>':'')
