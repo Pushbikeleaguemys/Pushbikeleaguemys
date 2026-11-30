@@ -347,6 +347,7 @@ function migrate(o){
   o.v=2;return o;
 }
 var RIDERS,RES,byId,GROUPS;
+function totalRiders(){return RIDERS.length+(window.__cpbPending||0);}
 function syncData(){
   RIDERS=D.riders;RES=D.results;byId={};RIDERS.forEach(function(r){byId[r.id]=r;});
   RES.forEach(function(x){if(isRangeCat(x.cat)){x.grp=null;x.half=0;x.rng=true;}else if(x.rng)x.rng=false;});
@@ -412,7 +413,7 @@ var tab="board",grp=null,openRider=null;
 function renderHeaderStats(){
   var all=standings(null),active=all.filter(function(s){return s.races>0;}).length;
   var events={};RES.forEach(function(x){events[x.event+"|"+(x.date||"")]=1;});
-  $("stats").innerHTML=[[RIDERS.length,"Riders"],[active,"Racing"],[RES.length,"Results"],[Object.keys(events).length,"Events"]].map(function(a){return '<div class="stat"><b>'+a[0]+'</b><span>'+a[1]+'</span></div>';}).join("");
+  $("stats").innerHTML=[[totalRiders(),"Riders"],[active,"Racing"],[RES.length,"Results"],[Object.keys(events).length,"Events"]].map(function(a){return '<div class="stat"><b>'+a[0]+'</b><span>'+a[1]+'</span></div>';}).join("");
 }
 function pill(label,on,attr){return '<button class="pill'+(on?' on':'')+'" '+attr+'>'+label+'</button>';}
 function viewBoard(){return boardHtml(null,grp,"data-g");}
@@ -461,7 +462,8 @@ function viewRiders(){
   return h+'</div>';
 }
 /* ---- coach/admin-only rider details (CorePushBike riders). Data is AES-GCM encrypted in the page and unlocked with the coach password. ---- */
-function isOwnRider(id){var U=window.__cpbUser;return!!id&&!!U&&!isGuest()&&!!U.riderId&&String(U.riderId).toUpperCase()===String(id).toUpperCase();}
+function myRiderIds(){var U=window.__cpbUser,a=[];if(!U||isGuest())return a;if(U.riderId)a.push(String(U.riderId).toUpperCase());(U.riders||[]).forEach(function(x){if(x&&x.riderId)a.push(String(x.riderId).toUpperCase());});return a;}
+function isOwnRider(id){return!!id&&myRiderIds().indexOf(String(id).toUpperCase())>=0;}
 function canEditAsm(){return!!(ADMIN||COACH);}
 function canSeeDetails(id){return(ADMIN||COACH||isOwnRider(id))&&/^CPB\d+$/i.test(id||"");}
 function b64b(x){var b=atob(x),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
@@ -1003,23 +1005,30 @@ document.addEventListener("click",function(e){
 var render1=render;render=function(){if(tab==="admin"&&!ADMIN)tab="board";render1();};
 /* ---- Approved sign-ups appear on their team page for everyone (public roster from the registrations script) ---- */
 var ROSTLAST=0;
-function rosterPull(){
-  if(!regApiOk()||document.hidden||Date.now()-ROSTLAST<30000)return;
+function rosterPull(force){
+  if(!regApiOk()||document.hidden||(!force&&Date.now()-ROSTLAST<20000))return;
   ROSTLAST=Date.now();
   fetch(window.__cpbDB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"roster"})})
    .then(function(r){return r.ok?r.json():null;}).then(function(j){
-    if(!j||!Array.isArray(j.riders))return;var add=0;
+    if(!j||!Array.isArray(j.riders))return;var add=0,del=0,upd=0,seen={},pn=Math.max(0,parseInt(j.pending,10)||0);if(pn!==(window.__cpbPending||0)){window.__cpbPending=pn;upd++;}
     j.riders.forEach(function(x){
-      var id=String(x.rid||"").toUpperCase();if(!/^[A-Z0-9]{2,4}\d+$/.test(id)||byId[id])return;
+      var id=String(x.rid||"").toUpperCase();if(!/^[A-Z0-9]{2,4}\d+$/.test(id))return;seen[id]=1;
+      /* year (and month) of birth: the sign-up form stores a full date of birth, so read it from dob when born is not sent */
+      var dm=/^(\d{4})-(\d{1,2})/.exec(String(x.dob||x.dateOfBirth||x.birth||"")),by=parseInt(x.born||x.yob||(dm&&dm[1]),10),bm=parseInt(x.bm||(dm&&dm[2]),10);
+      var ex=byId[id];
+      if(ex){if(ex.fromReg){var ch=false;if(by>=1990&&by<=2035&&ex.born!==by){ex.born=by;ch=true;}if(bm>=1&&bm<=12&&ex.bm!==bm){ex.bm=bm;ch=true;}if(ch){delete ex.bi;upd++;}}return;}
       var nm=String(x.name||"").trim().slice(0,80),nk=String(x.nick||"").trim().slice(0,40),bib=parseInt(x.bib,10);
       var r={id:id,nick:nk||nm||id,name:nm||nk||id,bib:isNaN(bib)?null:bib,g:"",fromReg:1};
-      var by=parseInt(x.born,10);if(by>=1990&&by<=2030){r.born=by;r.bi=1;}
+      if(by>=1990&&by<=2035){r.born=by;if(!dm&&!x.born)r.bi=1;}
+      if(bm>=1&&bm<=12)r.bm=bm;
       RIDERS.push(r);byId[id]=r;add++;
     });
-    if(add&&!document.querySelector("#modal.on"))render();
+    /* a sign-up the admin later rejected or deleted leaves the public total */
+    for(var i=RIDERS.length-1;i>=0;i--){if(RIDERS[i].fromReg&&!seen[RIDERS[i].id]){delete byId[RIDERS[i].id];RIDERS.splice(i,1);del++;}}
+    if(add||del||upd){renderHeaderStats();try{if(window.__cpbLive)window.__cpbLive();}catch(_){}if(!document.querySelector("#modal.on"))render();}
   }).catch(function(){});
 }
-setTimeout(rosterPull,900);setInterval(rosterPull,60000);document.addEventListener("visibilitychange",rosterPull);
+setTimeout(rosterPull,900);setInterval(rosterPull,30000);document.addEventListener("visibilitychange",rosterPull);
 
 /* ---- Open Track pop-out: shared with every visitor through the events Apps Script (kind "settings") ---- */
 function otPush(c){
@@ -1069,8 +1078,9 @@ function regRow(x){
   if(x.status!=="Approved")b+='<button type="button" class="btn" data-act="reg-approve" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>'+(busy?'Please wait…':'Approve')+'</button>';
   if(x.status==="Pending")b+='<button type="button" class="btn no" data-act="reg-reject" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>Reject</button>';
   if(x.status==="Approved"||x.status==="Rejected")b+='<button type="button" class="btn s" data-act="reg-pending" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>Move back to pending</button>';
+  var more=(Array.isArray(x.riders)?x.riders.slice(1):[]).map(function(k){return'<br>+ <b>'+esc(k.name||k.riderName||k.nick||"(no name)")+'</b> · '+esc(k.team||k.teamCode||"")+(k.nick?' · '+esc(k.nick):'')+(k.bib?' · bib '+esc(k.bib):'')+(k.dob?' · born '+esc(k.dob):'')+(k.rid?' · '+esc(k.rid):'');}).join("");
   return'<div class="regrow"><h4>'+esc(x.name||x.nick||"(no name)")+tag+(x.rid?'<span class="regtag rid">'+esc(x.rid)+'</span>':'')+(x.verified?'':'<span class="regtag warn">Email not verified</span>')+'</h4>'
-   +'<div class="meta"><b>'+esc(x.team)+'</b>'+(x.nick?' · '+esc(x.nick):'')+(x.bib?' · bib '+esc(x.bib):'')+(x.dob?' · born '+esc(x.dob):'')
+   +'<div class="meta"><b>'+esc(x.team)+'</b>'+(x.nick?' · '+esc(x.nick):'')+(x.bib?' · bib '+esc(x.bib):'')+(x.dob?' · born '+esc(x.dob):'')+more
    +'<br>Parent: '+esc(x.parent||"-")+(ph?' · <a href="tel:'+esc(ph)+'">'+esc(x.phone)+'</a>':'')
    +'<br>'+esc(x.email)+' · '+esc(regDate(x.ts))+'</div><div class="regbtns">'+b+'</div></div>';
 }
@@ -1751,10 +1761,11 @@ window.__cpbHero={
   remove:function(){return heroAuth().then(function(){return dpPost({action:"delpic",rid:HERO_ID,auth:dpAuth()});}).then(function(){delete DPICS[HERO_ID];dpCache();});}
 };
 /* ---- Team tab: pick a team, see its riders; admin uploads the team logo (stored in Google Drive with rider photos as TEAM_<code>) ---- */
-var TEAM_LIST=[["CPB","CorePushBike"],["KLR","KL Rocket"],["ADD","ADDA Cycle"],["JBR","JB Rocket"],["RAF","Rafa Kids"],["LIR","Lion Rocket"],["M8","M8"],["PRS","Pro Selangor"],["FWN","Fawn Speed"],["DKH","Dark Horse"],["TOR","Tornado Rider"],["SHK","Sharkspeed"]];
+var TEAM_LIST=[["CPB","CorePushBike"],["KLR","KL Rocket"],["ADD","ADDA Cycle"],["JBR","JB Rocket"],["RAF","Rafa Kids"],["LIR","Lion Rocket"],["M8","M8"],["PRS","RG Pro Selangor"],["FWN","Fawn Speed"],["DKH","Dark Horse"],["TOR","Tornado Rider"],["SHK","Sharkspeed"]];
 var curTeam=null,teamGrp=null;
 function myTeam(){var U=window.__cpbUser;if(!U||isGuest())return"";var t=String(U.team||"").toUpperCase();if(!t&&U.riderId)t=String(U.riderId).replace(/\d+$/,"").toUpperCase();return t;}
-function canOpenTeam(code){return!!ADMIN||(!!COACH&&code==="CPB")||(!!code&&myTeam()===code);}
+function myTeams(){var U=window.__cpbUser,a=[myTeam()];if(U&&!isGuest())(U.riders||[]).forEach(function(x){var t=String(x&&x.team||"").toUpperCase();if(!t&&x&&x.riderId)t=String(x.riderId).replace(/\d+$/,"").toUpperCase();if(t)a.push(t);});return a.filter(Boolean);}
+function canOpenTeam(code){return!!ADMIN||(!!COACH&&code==="CPB")||(!!code&&myTeams().indexOf(code)>=0);}
 function teamRiders(code){return RIDERS.filter(function(r){return isTeamId(r.id,code);});}
 function riderTeam(id){for(var i=0;i<TEAM_LIST.length;i++)if(isTeamId(id,TEAM_LIST[i][0]))return TEAM_LIST[i][0];return"";}
 function canSeeRider(id){return isGuest()||canOpenTeam(riderTeam(id));}
@@ -1767,7 +1778,7 @@ function viewTeams(){
   if(curTeam&&(!TEAM_LIST.some(function(t){return t[0]===curTeam;})||!canOpenTeam(curTeam)))curTeam=null;
   if(!curTeam){
     return'<h3>Select your team</h3><div class="tgrid">'+TEAM_LIST.map(function(t){var n=teamRiders(t[0]).length;
-      var ok=canOpenTeam(t[0]),mine=myTeam()===t[0];
+      var ok=canOpenTeam(t[0]),mine=myTeams().indexOf(t[0])>=0;
       return'<div class="tcard'+(mine?' mine':'')+(ok?'':' locked')+'" data-team="'+t[0]+'" role="button" tabindex="0">'+(mine?'<i class="tmine">My team</i>':ok?'':'<i class="tmine lk">\ud83d\udd12</i>')+teamBadge(t[0])+'<b>'+esc(t[1])+'</b><span>'+n+(n===1?' rider':' riders')+'</span></div>';}).join("")+'</div><p class="note" style="margin:2px 4px 12px">You can open your own team only. Other teams are locked.</p>';
   }
   var code=curTeam,riders=teamRiders(code),pts=standings(null,code).reduce(function(a,x){return a+(x.pts||0);},0);
@@ -1776,8 +1787,12 @@ function viewTeams(){
   if(!riders.length)return h+'<div class="card empty">No riders in this team yet.</div>';
   h+='<div class="seg">'+pill("Pole position",teamSub==="pole",'data-ts="pole"')+pill("Riders",teamSub==="riders",'data-ts="riders"')+'</div>';
   if(teamSub==="riders"){
-    var rl=standings(null,code);
-    return h+'<h3>Riders</h3><div class="card">'+rl.map(function(s2){return s2.races>0?rowHtml(s2):'<div class="row" data-r="'+s2.r.id+'"><div class="rk">\u2013</div>'+avatar(s2.r)+'<div class="mid"><b>'+esc(s2.r.nick)+'</b>'+teamLine(s2.r)+'<span>Registered rider</span></div><div class="pt"><b>0</b><span>pts</span></div></div>';}).join("")+'</div>';
+    var rl=standings(null,code),by={},keys=[];
+    /* riders are filed automatically under their year of birth (newest year first, "Year not set" last) */
+    rl.forEach(function(s2){var k=s2.r.born?String(s2.r.born):"";if(!by[k]){by[k]=[];keys.push(k);}by[k].push(s2);});
+    keys.sort(function(a,b){if(!a)return 1;if(!b)return-1;return b-a;});
+    var one=function(s2){return s2.races>0?rowHtml(s2):'<div class="row" data-r="'+s2.r.id+'"><div class="rk">\u2013</div>'+avatar(s2.r)+'<div class="mid"><b>'+esc(s2.r.nick)+'</b>'+teamLine(s2.r)+'<span>Registered rider</span></div><div class="pt"><b>0</b><span>pts</span></div></div>';};
+    return h+keys.map(function(k){return'<h3>'+(k?'Born '+k:'Year of birth not set')+' <span class="note" style="font-weight:400">\u00b7 '+by[k].length+(by[k].length===1?' rider':' riders')+'</span></h3><div class="card">'+by[k].map(one).join("")+'</div>';}).join("");
   }
   return h+boardHtml(code,teamGrp,"data-tg");
 }
@@ -1998,6 +2013,11 @@ form.lf{display:none}.shell[data-view="login"] form.lf{display:block}
 select{width:100%;margin-top:6px;font:inherit;font-size:15px;color:var(--ink);background:#0f1216;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:46px;color-scheme:dark}
 .ferr{color:#ff8a80;font-size:13px;margin:12px 0 0;min-height:18px}
 .fnote{color:var(--muted);font-size:12px;margin:6px 0 0}
+.kid{margin-top:14px;padding:12px;border:1px dashed var(--line);border-radius:14px}
+.kid .kh{display:flex;justify-content:space-between;align-items:center;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--lime);font-weight:800;margin-bottom:8px}
+.kid .kh button{background:none;border:0;color:#ff8a80;font:inherit;font-size:12px;cursor:pointer;text-transform:none;letter-spacing:0}
+.addkid{display:block;width:100%;margin-top:12px;padding:12px;border-radius:12px;border:1px dashed var(--lime);background:transparent;color:var(--lime);font:inherit;font-weight:700;cursor:pointer}
+.addkid small{font-weight:400;color:var(--muted)}
 .thanks{display:none}.signup.sent form.sc{display:none}.signup.sent .thanks{display:block}
 .thanks .submit{display:block;text-align:center;text-decoration:none}
 
@@ -2113,13 +2133,15 @@ select{width:100%;margin-top:6px;font:inherit;font-size:15px;color:var(--ink);ba
         <label>Rider name<input type="text" name="rname" placeholder="Full name as on race entry" required></label>
         <div class="row two">
           <label>Nickname<input type="text" name="nick" placeholder="e.g. Speedy"></label>
-          <label>Team<select name="team" required><option value="" selected disabled>Choose your team</option><option value="CPB">CorePushBike (CPB)</option><option value="KLR">KL Rocket (KLR)</option><option value="ADD">ADDA Cycle (ADD)</option><option value="JBR">JB Rocket (JBR)</option><option value="RAF">Rafa Kids (RAF)</option><option value="LIR">Lion Rocket (LIR)</option><option value="M8">M8</option><option value="PRS">Pro Selangor (PRS)</option><option value="FWN">Fawn Speed (FWN)</option><option value="DKH">Dark Horse (DKH)</option><option value="TOR">Tornado Rider (TOR)</option><option value="SHK">Sharkspeed (SHK)</option></select></label>
+          <label>Team<select name="team" required><option value="" selected disabled>Choose your team</option><option value="CPB">CorePushBike (CPB)</option><option value="KLR">KL Rocket (KLR)</option><option value="ADD">ADDA Cycle (ADD)</option><option value="JBR">JB Rocket (JBR)</option><option value="RAF">Rafa Kids (RAF)</option><option value="LIR">Lion Rocket (LIR)</option><option value="M8">M8</option><option value="PRS">RG Pro Selangor (PRS)</option><option value="FWN">Fawn Speed (FWN)</option><option value="DKH">Dark Horse (DKH)</option><option value="TOR">Tornado Rider (TOR)</option><option value="SHK">Sharkspeed (SHK)</option></select></label>
         </div>
         <div class="row two">
           <label>Date of birth<input type="date" name="dob" required></label>
           <label>Bib no.<input type="text" name="bib" inputmode="numeric" placeholder="e.g. 27"></label>
         </div>
       </div>
+      <div class="kids" data-kids></div>
+      <button type="button" class="addkid" data-addkid>+ Add another rider <small>(brother / sister, same email)</small></button>
 
       <div class="sec">Parent / guardian</div>
       <div class="row">
@@ -2132,7 +2154,7 @@ select{width:100%;margin-top:6px;font:inherit;font-size:15px;color:var(--ink);ba
         <label>Email<input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
         <label>Password <small>(at least 6 characters)</small><input type="password" name="pw" autocomplete="new-password" minlength="6" required></label>
       </div>
-      <p class="fnote">Your Rider ID (team code + number, e.g. KLR001) is issued after the organiser approves your registration. Riders from other teams never get a CPB ID.</p>
+      <p class="fnote">One email covers all your children: use “Add another rider” for each one. Each rider gets their own Rider ID (team code + number, e.g. KLR001) after the organiser approves your registration. Riders from other teams never get a CPB ID.</p>
       <p class="fnote">Already have a Rider ID (CPB001 to CPB035) and a password from the organiser? <a href="#login" style="color:var(--lime)">Log in here</a> instead of signing up.</p>
       <div class="ferr" data-err="reg"></div>
       <button class="btn p submit" type="submit">Create account</button>
@@ -2151,7 +2173,7 @@ select{width:100%;margin-top:6px;font:inherit;font-size:15px;color:var(--ink);ba
       <p class="alt"><a href="#" data-forgot>Forgot password?</a> (email accounts only; Rider ID users ask the organiser)</p>
       <p class="alt">New here? <a href="#signup">Create an account</a></p>
     </form>
-    <div class="sc thanks"><span class="tag">ALL SET</span><h1>Almost there</h1><p>We emailed you a verification link. Verify your email, then wait for the organiser to approve your registration. You can browse the Marketplace meanwhile.</p><a class="btn p submit" href="#app/market">Browse marketplace →</a></div>
+    <div class="sc thanks"><span class="tag">ALL SET</span><h1>Almost there</h1><p class="ferr" data-multi hidden>Heads-up: the organiser’s server did not confirm all riders. Please message the organiser with your other children’s names so they can be added.</p><p>We emailed you a verification link. Verify your email, then wait for the organiser to approve your registration. You can browse the Marketplace meanwhile.</p><a class="btn p submit" href="#app/market">Browse marketplace →</a></div>
   </section>
   <footer>© 2026 Pushbike League Mys </footer>
   <!-- Floating Open Track widget. EDIT the placeholders below (data-ot) -->
@@ -2212,7 +2234,7 @@ try{window.__cpbOT();}catch(_){}
 
 var CFG={apiKey:"AIzaSyCbnx37DZ_qn24snAHTptXkvkzh5nHNqdU",authDomain:"pushbike-leaguemy.firebaseapp.com",projectId:"pushbike-leaguemy",storageBucket:"pushbike-leaguemy.firebasestorage.app",messagingSenderId:"200431257161",appId:"1:200431257161:web:81d19aacfc09667f566198"};
 var RD="rider.pushbikeleague.my",SDK="https://www.gstatic.com/firebasejs/10.14.1/",FBP=null;
-var TEAMS={CPB:"CorePushBike",KLR:"KL Rocket",ADD:"ADDA Cycle",JBR:"JB Rocket",RAF:"Rafa Kids",LIR:"Lion Rocket",M8:"M8",PRS:"Pro Selangor",FWN:"Fawn Speed",DKH:"Dark Horse",TOR:"Tornado Rider",SHK:"Sharkspeed"};
+var TEAMS={CPB:"CorePushBike",KLR:"KL Rocket",ADD:"ADDA Cycle",JBR:"JB Rocket",RAF:"Rafa Kids",LIR:"Lion Rocket",M8:"M8",PRS:"RG Pro Selangor",FWN:"Fawn Speed",DKH:"Dark Horse",TOR:"Tornado Rider",SHK:"Sharkspeed"};
 function toEmail(v){v=String(v||"").trim();return/^cpb\d{3}$/i.test(v)?v.toLowerCase()+"@"+RD:v.toLowerCase();}
 function isRider(u){return!!u&&new RegExp("^cpb\\d{3}@"+RD.replace(/\./g,"\\.")+"$","i").test(u.email||"");}
 function fb(){if(!FBP)FBP=Promise.all([import(SDK+"firebase-app.js"),import(SDK+"firebase-auth.js")]).then(function(m){var app=m[0].initializeApp(CFG),A=m[1];return{A:A,auth:A.getAuth(app)};});return FBP;}
@@ -2233,7 +2255,7 @@ var chip=null,CU=null;
 function setState(u,st,extra){
   extra=extra||{};var ok=st==="member";
   try{if(ok)localStorage.setItem("cpb_member","1");else localStorage.removeItem("cpb_member");}catch(_){}
-  window.__cpbUser=u?{uid:u.uid,email:u.email,name:u.displayName,state:st,riderId:extra.riderId||(isRider(u)?u.email.split("@")[0].toUpperCase():""),team:extra.team||""}:null;
+  window.__cpbUser=u?{uid:u.uid,email:u.email,name:u.displayName,state:st,riderId:extra.riderId||(isRider(u)?u.email.split("@")[0].toUpperCase():""),team:extra.team||"",riders:extra.riders||[]}:null;
   try{if(u&&window.__cpbMine)window.__cpbMine(u);}catch(_){}
   var a=root.querySelector(".auth");
   if(a)a.innerHTML=u?'<a href="#app/board" class="sbtn fill">Open league</a><a href="#" data-out class="sbtn ghost">Log out</a>':'<a href="#login" class="sbtn ghost">Log in</a><a href="#signup" class="sbtn fill">Sign up</a>';
@@ -2253,7 +2275,7 @@ function evaluate(u){
       return first.then(function(){return dbPost({action:"mystatus",idToken:tk});});
     }).then(function(r){
       var st=String(r&&r.status||"none").toLowerCase();
-      if(st==="approved")setState(u,"member",{riderId:r.riderId,team:r.team});
+      if(st==="approved"){var rl=(Array.isArray(r.riders)?r.riders:[]).filter(function(x){return x&&x.riderId;});setState(u,"member",{riderId:r.riderId||(rl[0]&&rl[0].riderId),team:r.team||(rl[0]&&rl[0].team),riders:rl});}
       else if(st==="rejected")setState(u,"rejected");
       else setState(u,"pending");
     }).catch(function(){setState(u,"error");});
@@ -2265,7 +2287,7 @@ function openAcct(){
   closeAcct();var U=window.__cpbUser;if(!U)return;
   var d=document.createElement("div");d.className="adlg";d.id="acctDlg";
   var team=U.team?(TEAMS[U.team]||U.team):"";
-  d.innerHTML='<div class="box"><h2>'+e2(U.riderId||U.name||"My account")+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(team?' · '+e2(team):'')+'</p>'
+  d.innerHTML='<div class="box"><h2>'+e2((U.riders&&U.riders.length>1?U.riders.map(function(x){return x.riderId;}).join(" · "):U.riderId)||U.name||"My account")+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(team?' · '+e2(team):'')+'</p>'
    +'<form id="pwf"><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password <small>(min 6)</small><input type="password" name="n1" autocomplete="new-password" minlength="6" required></label><label>Confirm new password<input type="password" name="n2" autocomplete="new-password" required></label><div class="msg" id="pwm"></div><button class="p" type="submit">Change password</button></form>'
    +'<button type="button" id="aout">Log out</button><button type="button" id="aclose">Close</button></div>';
   document.body.appendChild(d);
@@ -2279,6 +2301,14 @@ function openAcct(){
     fb().then(function(x){var u=x.auth.currentUser;var cred=x.A.EmailAuthProvider.credential(u.email,f.cur.value);return x.A.reauthenticateWithCredential(u,cred).then(function(){return x.A.updatePassword(u,f.n1.value);});})
      .then(function(){m.className="msg ok";m.textContent="Password changed.";f.reset();}).catch(function(er){m.textContent=fmsg(er);}).then(function(){btn.disabled=false;});});
 }
+function kidHtml(n){var opts=form.elements.team.innerHTML.replace(/ selected/g,"").replace(/ disabled/g,"");
+  return'<div class="kid"><div class="kh"><span>Rider '+n+'</span><button type="button" data-rmkid>Remove</button></div><div class="row"><label>Rider name<input type="text" data-f="rname" placeholder="Full name as on race entry" required></label><div class="row two"><label>Nickname<input type="text" data-f="nick" placeholder="e.g. Speedy"></label><label>Team<select data-f="team" required>'+opts+'</select></label></div><div class="row two"><label>Date of birth<input type="date" data-f="dob" required></label><label>Bib no.<input type="text" data-f="bib" inputmode="numeric" placeholder="e.g. 27"></label></div></div></div>';}
+function kidRenumber(){[].forEach.call(form.querySelectorAll(".kid .kh span"),function(sp,i){sp.textContent="Rider "+(i+2);});}
+root.addEventListener("click",function(e){
+  if(e.target.closest("[data-addkid]")){var box=form.querySelector("[data-kids]");if(box.children.length>=7){setErr("reg","You can add up to 8 riders on one email.");return;}
+    var t=document.createElement("div");t.innerHTML=kidHtml(box.children.length+2);var k=t.firstChild;box.appendChild(k);k.querySelector("select").value="";k.querySelector("input").focus();return;}
+  var rk=e.target.closest("[data-rmkid]");if(rk){rk.closest(".kid").remove();kidRenumber();return;}
+});
 root.addEventListener("click",function(e){var o=e.target.closest("[data-out]");if(o)doOut(e);
   var f=e.target.closest("[data-forgot]");if(f){e.preventDefault();var v=lform.elements.id.value.trim();
     if(!v||/^cpb\d{3}$/i.test(v)){setErr("login","Enter your email above to reset. Rider ID users: ask the organiser for a new password.");return;}
@@ -2294,12 +2324,21 @@ form.addEventListener("submit",function(e){e.preventDefault();setErr("reg","");i
   if(em.slice(-RD.length-1)==="@"+RD){setErr("reg","Please use your own email address.");return;}
   var code=el.team.value;if(!TEAMS[code]){setErr("reg","Please choose your team.");return;}
   var prof={email:em,riderName:el.rname.value.trim(),nickname:el.nick.value.trim(),team:TEAMS[code],teamCode:code,dob:el.dob.value,bib:el.bib.value.trim(),parentName:el.pname.value.trim(),phone:el.phone.value.trim()};
+  /* every rider on this email: the first one above, plus any "Add another rider" blocks */
+  var kids=[{riderName:prof.riderName,nickname:prof.nickname,team:prof.team,teamCode:code,dob:prof.dob,bib:prof.bib}],bad="";
+  [].forEach.call(form.querySelectorAll(".kid"),function(k,i){
+    var q=function(n){var f=k.querySelector('[data-f="'+n+'"]');return f?f.value.trim():"";},c=q("team");
+    if(!q("rname")||!q("dob")||!TEAMS[c]){bad="Please fill in name, team and date of birth for rider "+(i+2)+".";return;}
+    kids.push({riderName:q("rname"),nickname:q("nick"),team:TEAMS[c],teamCode:c,dob:q("dob"),bib:q("bib")});});
+  if(bad){setErr("reg",bad);return;}
+  prof.riders=kids;
   pendingProfile(prof);busy(btn,true,"Create account");
   fb().then(function(f){return f.A.createUserWithEmailAndPassword(f.auth,em,pw).then(function(c){
       return f.A.updateProfile(c.user,{displayName:prof.riderName}).catch(function(){}).then(function(){return f.A.sendEmailVerification(c.user).catch(function(){});}).then(function(){return c.user.getIdToken();});
     });})
-   .then(function(tk){return dbPost({action:"register",idToken:tk,profile:prof}).then(function(){pendingProfile(null);}).catch(function(){/* retried automatically after email verification */});})
-   .then(function(){sig.classList.add("sent");window.scrollTo(0,0);if(CU)evaluate(CU);}).catch(function(er){pendingProfile(null);setErr("reg",fmsg(er));}).then(function(){busy(btn,false,"Create account");});});
+   .then(function(tk){return dbPost({action:"register",idToken:tk,profile:prof}).then(function(j){pendingProfile(null);return j;}).catch(function(){/* retried automatically after email verification */});})
+   .then(function(j){var tn=root.querySelector("[data-multi]");if(tn){var n=prof.riders.length,ok=!j||n<2||(j.count>=n||(Array.isArray(j.rows)&&j.rows.length>=n)||(Array.isArray(j.riders)&&j.riders.length>=n));tn.hidden=ok;}
+     sig.classList.add("sent");window.scrollTo(0,0);if(CU)evaluate(CU);}).catch(function(er){pendingProfile(null);setErr("reg",fmsg(er));}).then(function(){busy(btn,false,"Create account");});});
 lform.addEventListener("submit",function(e){e.preventDefault();setErr("login","");var id=lform.elements.id.value,pw=lform.elements.pw.value,btn=lform.querySelector(".submit");
   if(!id.trim()||!pw){setErr("login","Enter your Rider ID or email and password.");return;}
   busy(btn,true,"Log in");
@@ -2322,7 +2361,7 @@ window.__cpbMarket=mkTiles;
 function live(){try{window.__cpbOT&&window.__cpbOT();}catch(_){}try{mkTiles(window.__cpb&&window.__cpb.market?window.__cpb.market():[]);}catch(_){}
   try{var D=window.__cpb&&window.__cpb.D;if(!D)return;var ev={};
     D.results.forEach(function(x){ev[x.event+"|"+(x.date||"")]=1;});
-    var v={riders:D.riders.length,results:D.results.length,events:Object.keys(ev).length};
+    var v={riders:D.riders.length+(window.__cpbPending||0),results:D.results.length,events:Object.keys(ev).length};
     Object.keys(v).forEach(function(k){var b=root.querySelector('[data-k="'+k+'"]');if(b)b.textContent=v[k];});
   }catch(_){}
 }
@@ -2349,7 +2388,7 @@ root.addEventListener("change",function(e){
 function showWelcome(view){heroApply();
   MODE="welcome";appRoot.hidden=true;host.hidden=false;document.body.classList.add("mode-welcome");
   document.title="Pushbike League Malaysia";shell.setAttribute("data-view",view);
-  if(view==="signup"||view==="login"){sig.classList.remove("sent");form.reset();lform.reset();setErr("reg","");setErr("login","");}
+  if(view==="signup"||view==="login"){sig.classList.remove("sent");form.reset();var kb=form.querySelector("[data-kids]");if(kb)kb.innerHTML="";lform.reset();setErr("reg","");setErr("login","");}
   live();window.scrollTo(0,0);
 }
 function showApp(p){
@@ -2371,6 +2410,7 @@ function route(){
   if(p[0]==="app"||p[0]==="adminlogin")showApp(p);
   else showWelcome(p[0]==="signup"?"signup":p[0]==="login"?"login":"home");
 }
+window.__cpbLive=live;
 window.__cpbSync=function(t,rid){
   if(MODE!=="app")return;
   var h="#app/"+(rid?"rider/"+encodeURIComponent(rid):t);

@@ -1,33 +1,28 @@
 /**
- * REGISTRATIONS ADD-ON for your existing Apps Script (marketplace-backend.gs)
+ * REGISTRATIONS ADD-ON  (updated: several riders per parent email, RG Pro Selangor, pending count)
  * ---------------------------------------------------------------------
- * 1. Paste this whole file into your Apps Script project as a NEW file (e.g. registrations.gs).
- * 2. In your EXISTING doPost(e), as the first lines after you parse the body, add:
+ * HOW TO INSTALL THIS UPDATE
+ * 1. Open your existing "registrations" file in Apps Script, select everything, paste this whole file over it. Save.
+ * 2. In your MARKETPLACE file, inside doPost, replace the whole  if (p && p.action === 'roster') { ... }  block with:
  *
- *      var rr = regHandle_(body);          // 'body' = JSON.parse(e.postData.contents)
- *      if (rr) return ContentService.createTextOutput(JSON.stringify(rr))
- *                       .setMimeType(ContentService.MimeType.JSON);
+ *      if (p && p.action === 'roster') return out_(rosterOut_());
  *
- * 3. Run setupRegistrations() once (Run button) and accept the permissions.
- *    It creates the "Sign up details" tab (master list, with the Approved / Pending / Rejected dropdown)
- *    AND one tab per team (CorePushBike, KL Rocket, ...). Every sign-up is copied automatically into its
- *    team's tab, and the copy updates by itself when you approve / reject / the email gets verified.
- *    Run syncAllTeams() any time to rebuild all team tabs from the master list.
- * 4. Deploy > Manage deployments > Edit (pencil) > New version > Deploy.
- *    (Keep the same web app URL.)
- * 5. Install the approval trigger: Triggers (clock icon) > Add Trigger >
- *    function: onRegEdit, event source: From spreadsheet, event type: On edit.
+ * 3. Run  renameProSelangor()  ONCE (renames the sheet tab and the Team column to "RG Pro Selangor").
+ * 4. Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy.  (Same web app URL.)
  *
- * APPROVING A RIDER: open the MASTER "Sign up details" tab (team tabs are read-only copies), check "Email Verified" is TRUE,
- * then set Status to Approved. The Rider ID (team code + number, e.g. KLR001) is
- * filled in automatically. CPB IDs are only ever issued to CorePushBike.
+ * HOW SEVERAL RIDERS ON ONE EMAIL WORK
+ * - One parent = one email = one login. Every child gets their OWN row in "Sign up details".
+ * - The first child keeps the plain UID. Extra children use UID + "#2", "#3", ...  (so nothing existing changes).
+ * - Approve each child separately (Status = Approved); each gets their own Rider ID (e.g. PRS004, PRS005).
+ * - When the parent logs in, the app shows all their approved children.
  */
 var SHEET_ID = '1pF-kWBA4IkYBq76gwUF0t1wYSB2a5n_gRE5hlCJQ3w4';   // your "sign up details" Google Sheet
 var FIREBASE_API_KEY = 'AIzaSyCbnx37DZ_qn24snAHTptXkvkzh5nHNqdU';
 var REG_SHEET = 'Sign up details';   // tab name created inside that Sheet
 var REG_HEAD = ['Timestamp','UID','Email','Email Verified','Rider Name','Nickname','Team','Team Code','Date of Birth','Bib','Parent Name','Phone','Status','Rider ID'];
 var C = {TS:1,UID:2,EMAIL:3,VER:4,NAME:5,NICK:6,TEAM:7,CODE:8,DOB:9,BIB:10,PARENT:11,PHONE:12,STATUS:13,RID:14};
-var TEAM_CODES = {CPB:'CorePushBike',KLR:'KL Rocket',ADD:'ADDA Cycle',JBR:'JB Rocket',RAF:'Rafa Kids',LIR:'Lion Rocket',M8:'M8',PRS:'Pro Selangor',FWN:'Fawn Speed',DKH:'Dark Horse',TOR:'Tornado Rider',SHK:'Sharkspeed'};
+var TEAM_CODES = {CPB:'CorePushBike',KLR:'KL Rocket',ADD:'ADDA Cycle',JBR:'JB Rocket',RAF:'Rafa Kids',LIR:'Lion Rocket',M8:'M8',PRS:'RG Pro Selangor',FWN:'Fawn Speed',DKH:'Dark Horse',TOR:'Tornado Rider',SHK:'Sharkspeed'};
+var MAX_RIDERS_PER_EMAIL = 8;
 var RIDER_DOMAIN = 'rider.pushbikeleague.my';
 // Admin login used by the app's Admin tab (same ID / password hash as the app). Needed to list + approve riders from the app.
 var REG_ADMIN_ID = 'admin';
@@ -51,6 +46,18 @@ function setupRegistrations(){
   regSheet_();
   Object.keys(TEAM_CODES).forEach(function(c){ teamSheet_(c); });
   syncAllTeams();
+}
+// Run ONCE after switching to the new name: renames the "Pro Selangor" tab and fixes the Team column text.
+function renameProSelangor(){
+  var ss = regSs_(), NEW = 'RG Pro Selangor', OLD = 'Pro Selangor';
+  var old = ss.getSheetByName(OLD);
+  if (old && !ss.getSheetByName(NEW)) old.setName(NEW);
+  [REG_SHEET, NEW].forEach(function(name){
+    var sh = ss.getSheetByName(name); if (!sh) return;
+    var last = sh.getLastRow(); if (last < 2) return;
+    var rng = sh.getRange(2, C.TEAM, last-1, 1);
+    rng.setValues(rng.getValues().map(function(r){ return [r[0] === OLD ? NEW : r[0]]; }));
+  });
 }
 
 // ---- One tab per team: automatic copy of the master list ----
@@ -103,56 +110,91 @@ function findRow_(sh, uid){
   for (var i=0;i<ids.length;i++) if (ids[i][0] === uid) return i+2;
   return 0;
 }
+// Every row that belongs to one parent account: the plain UID plus UID#2, UID#3 ...
+function acctRows_(sh, uid){
+  var last = sh.getLastRow(), out = []; if (last < 2 || !uid) return out;
+  var ids = sh.getRange(2, C.UID, last-1, 1).getValues();
+  for (var i=0;i<ids.length;i++){ var k = String(ids[i][0]); if (k === uid || k.indexOf(uid + '#') === 0) out.push(i+2); }
+  return out;
+}
 function clean_(v, n){ return String(v==null?'':v).replace(/^[=+\-@]/,"'$&").slice(0, n||200); }  // block formula injection
+// Sheets may turn "2021-05-10" into a real date; always hand the app a plain yyyy-MM-dd.
+function iso_(v){
+  if (v instanceof Date) return Utilities.formatDate(v, regSs_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  return String(v == null ? '' : v);
+}
 
 function regHandle_(body){
+  if (body && body.action === 'roster') return rosterOut_();   // public roster (also reachable here if doPost does not answer it first)
   if (body && (body.action === 'adminlist' || body.action === 'adminset')) return adminHandle_(body);
-  // Public roster of APPROVED riders (no contact details) so the app can show them on their team page.
-  if (body && body.action === 'roster') {
-    var rs = regSheet_(), rl = rs.getLastRow(), out = [];
-    if (rl >= 2) rs.getRange(2, 1, rl-1, REG_HEAD.length).getValues().forEach(function(v){
-      if (String(v[C.STATUS-1]).toLowerCase() === 'approved' && v[C.RID-1]) {
-        var y = (String(v[C.DOB-1]).match(/(19|20)\d{2}/) || [''])[0];
-        out.push({rid:String(v[C.RID-1]), name:String(v[C.NAME-1]), nick:String(v[C.NICK-1]), bib:String(v[C.BIB-1]), born:y});
-      }
-    });
-    return {ok:true, riders:out};
-  }
   if (!body || (body.action !== 'register' && body.action !== 'mystatus')) return null;
   var who = verifyToken_(body.idToken);
   if (!who) return {error:'bad token'};
 
   if (body.action === 'register') {
     var p = body.profile || {};
-    if (!TEAM_CODES[p.teamCode]) return {error:'bad team'};
+    // riders on this email: profile.riders[] from the new form, or the single rider of the old form
+    var kids = (p.riders && p.riders.length) ? p.riders.slice(0, MAX_RIDERS_PER_EMAIL) : [p];
+    for (var q = 0; q < kids.length; q++) if (!TEAM_CODES[kids[q].teamCode]) return {error:'bad team'};
     if (new RegExp('@'+RIDER_DOMAIN.replace(/\./g,'\\.')+'$','i').test(who.email)) return {error:'not allowed'};
     var lock = LockService.getScriptLock(); lock.waitLock(20000);
+    var sh, mrows = [], firstVals = null, wasVerified = false;
     try {
-      var sh = regSheet_(), row = findRow_(sh, who.uid), mrow = 0;
-      var wasVerified = row ? (sh.getRange(row, C.VER).getValue() === true) : false;
-      var vals = [new Date(), who.uid, who.email, who.verified, clean_(p.riderName), clean_(p.nickname), TEAM_CODES[p.teamCode], p.teamCode,
-                  clean_(p.dob,20), clean_(p.bib,10), clean_(p.parentName), clean_(p.phone,30)];
-      if (row) { sh.getRange(row, 1, 1, vals.length).setValues([vals]); mrow = row; }   // re-submit keeps Status / Rider ID
-      else { sh.appendRow(vals.concat(['Pending','']));
-             mrow = sh.getLastRow();
-             sh.getRange(mrow, C.STATUS).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Pending','Approved','Rejected'],true).build()); }
+      sh = regSheet_();
+      var r0 = findRow_(sh, who.uid);
+      wasVerified = r0 ? (sh.getRange(r0, C.VER).getValue() === true) : false;
+      kids.forEach(function(k, i){
+        var key = i === 0 ? who.uid : who.uid + '#' + (i+1);
+        var row = findRow_(sh, key);
+        var vals = [new Date(), key, who.email, who.verified, clean_(k.riderName), clean_(k.nickname), TEAM_CODES[k.teamCode], k.teamCode,
+                    clean_(k.dob,20), clean_(k.bib,10), clean_(p.parentName), clean_(p.phone,30)];
+        if (i === 0) firstVals = vals;
+        if (row) { sh.getRange(row, 1, 1, vals.length).setValues([vals]); mrows.push(row); }   // re-submit keeps Status / Rider ID
+        else {
+          sh.appendRow(vals.concat(['Pending','']));
+          var mr = sh.getLastRow();
+          sh.getRange(mr, C.STATUS).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Pending','Approved','Rejected'],true).build());
+          mrows.push(mr);
+        }
+      });
     } finally { lock.releaseLock(); }
-    try { mirrorRow_(sh, mrow); } catch (err) {}      // copy into the team's tab (never blocks the sign-up)
-    if (who.verified && !wasVerified) { try { notifyAdmin_(vals); } catch (err) {} }   // email the admin: new verified registration
-    return {ok:true, status:'pending'};
+    mrows.forEach(function(mr){ try { mirrorRow_(sh, mr); } catch (err) {} });   // copy into the team tabs (never blocks the sign-up)
+    if (who.verified && !wasVerified) { try { notifyAdmin_(firstVals, kids.length); } catch (err) {} }
+    return {ok:true, status:'pending', count:kids.length};
   }
 
-  // mystatus
+  // mystatus: one parent may own several riders
   var m = who.email.match(/^cpb(\d{3})@/i);
   if (m && who.email.slice(-RIDER_DOMAIN.length-1) === '@'+RIDER_DOMAIN && +m[1] >= 1 && +m[1] <= 35)
     return {status:'approved', riderId:'CPB'+m[1], team:'CPB'};
-  var sh2 = regSheet_(), r = findRow_(sh2, who.uid);
-  if (!r) return {status:'none'};
+  var sh2 = regSheet_(), rows = acctRows_(sh2, who.uid);
+  if (!rows.length) return {status:'none'};
   var flipped = false;
-  if (who.verified && sh2.getRange(r, C.VER).getValue() !== true) { sh2.getRange(r, C.VER).setValue(true); flipped = true; try { mirrorRow_(sh2, r); } catch (err) {} }
-  var v = sh2.getRange(r, 1, 1, REG_HEAD.length).getValues()[0];
-  if (flipped) { try { notifyAdmin_(v); } catch (err) {} }
-  return {status:String(v[C.STATUS-1]||'Pending').toLowerCase(), riderId:String(v[C.RID-1]||''), team:String(v[C.CODE-1]||'')};
+  rows.forEach(function(r){
+    if (who.verified && sh2.getRange(r, C.VER).getValue() !== true) { sh2.getRange(r, C.VER).setValue(true); flipped = true; try { mirrorRow_(sh2, r); } catch (err) {} }
+  });
+  var all = rows.map(function(r){ return sh2.getRange(r, 1, 1, REG_HEAD.length).getValues()[0]; });
+  if (flipped) { try { notifyAdmin_(all[0], all.length); } catch (err) {} }
+  var ok = all.filter(function(v){ return String(v[C.STATUS-1]).toLowerCase() === 'approved' && v[C.RID-1]; });
+  var st = ok.length ? 'approved' : (all.every(function(v){ return String(v[C.STATUS-1]).toLowerCase() === 'rejected'; }) ? 'rejected' : 'pending');
+  var first = ok[0] || all[0];
+  return {status:st, riderId:String(first[C.RID-1]||''), team:String(first[C.CODE-1]||''),
+          riders: ok.map(function(v){ return {riderId:String(v[C.RID-1]), team:String(v[C.CODE-1]||''), name:String(v[C.NAME-1]||'')}; })};
+}
+
+// Public list for the app: approved riders + how many verified sign-ups are still waiting (counted in the live total).
+function rosterOut_(){
+  var rs = regSheet_(), rl = rs.getLastRow(), outR = [], pend = 0;
+  if (rl >= 2) rs.getRange(2, 1, rl-1, REG_HEAD.length).getValues().forEach(function(v){
+    if (!v[C.UID-1]) return;
+    var st = String(v[C.STATUS-1] || 'Pending').toLowerCase();
+    if (st === 'approved' && v[C.RID-1]) {
+      var d = iso_(v[C.DOB-1]);
+      outR.push({rid:String(v[C.RID-1]), name:String(v[C.NAME-1]), nick:String(v[C.NICK-1]), bib:String(v[C.BIB-1]),
+                 born:(d.match(/(19|20)\d{2}/) || [''])[0], dob:d});
+    } else if (st === 'pending' && v[C.VER-1] === true) pend++;
+  });
+  return {ok:true, riders:outR, pending:pend};
 }
 
 // Installable "On edit" trigger: when Status becomes Approved, issue the next Rider ID for that team,
@@ -204,7 +246,7 @@ function adminAuth_(a){
 function rowObj_(v){
   return {uid:String(v[C.UID-1]), email:String(v[C.EMAIL-1]), verified:v[C.VER-1] === true,
           name:String(v[C.NAME-1]), nick:String(v[C.NICK-1]), team:String(v[C.TEAM-1]), code:String(v[C.CODE-1]),
-          dob:String(v[C.DOB-1]), bib:String(v[C.BIB-1]), parent:String(v[C.PARENT-1]), phone:String(v[C.PHONE-1]),
+          dob:iso_(v[C.DOB-1]), bib:String(v[C.BIB-1]), parent:String(v[C.PARENT-1]), phone:String(v[C.PHONE-1]),
           status:String(v[C.STATUS-1] || 'Pending'), rid:String(v[C.RID-1] || ''),
           ts: v[C.TS-1] instanceof Date ? v[C.TS-1].toISOString() : String(v[C.TS-1])};
 }
@@ -215,7 +257,7 @@ function adminHandle_(body){
     var last = sh.getLastRow(), rows = last < 2 ? [] : sh.getRange(2, 1, last-1, REG_HEAD.length).getValues();
     return {ok:true, rows: rows.filter(function(v){ return v[C.UID-1]; }).map(rowObj_).reverse()};   // newest first
   }
-  // adminset: {uid, status: Approved | Rejected | Pending}
+  // adminset: {uid, status: Approved | Rejected | Pending}   (uid may be a sibling key such as "abc#2")
   var st = String(body.status || '');
   if (['Approved','Rejected','Pending'].indexOf(st) < 0) return {error:'bad status'};
   var row = findRow_(sh, String(body.uid || ''));
@@ -227,12 +269,13 @@ function adminHandle_(body){
 }
 
 // ---- Email to the admin when a new rider has registered and verified their email ----
-function notifyAdmin_(v){
+function notifyAdmin_(v, n){
   var to = ADMIN_EMAIL || Session.getEffectiveUser().getEmail();
   if (!to) return;
   var o = rowObj_(v);
-  MailApp.sendEmail(to, 'New rider registration: ' + o.name + ' (' + o.team + ')',
-    'A new rider registered and verified their email. Open the Admin tab in the app to approve or reject.\n\n' +
+  MailApp.sendEmail(to, 'New rider registration: ' + o.name + ' (' + o.team + ')' + (n > 1 ? ' + ' + (n-1) + ' more' : ''),
+    'A new rider registered and verified their email. Open the Admin tab in the app to approve or reject.' +
+    (n > 1 ? '\n\nThis parent registered ' + n + ' riders on one email (see each in the Admin tab).' : '') + '\n\n' +
     'Rider: ' + o.name + (o.nick ? ' (' + o.nick + ')' : '') + '\nTeam: ' + o.team + '\nDate of birth: ' + o.dob +
     '\nBib: ' + o.bib + '\nParent: ' + o.parent + '\nPhone: ' + o.phone + '\nEmail: ' + o.email + '\n\nSheet: ' + regSs_().getUrl());
 }
