@@ -1359,7 +1359,7 @@ function mkMigrate(){
 }
 function rm(n){return"RM "+Number(n).toLocaleString("en-MY",{maximumFractionDigits:2});}
 async function mkPhoto(blob,mx){
-  mx=mx||640;var bm=await createImageBitmap(blob),s=Math.min(1,mx/bm.width,mx/bm.height),w=Math.max(1,Math.round(bm.width*s)),h=Math.max(1,Math.round(bm.height*s));
+  mx=(mx>=100)?mx:640;var bm=await createImageBitmap(blob),s=Math.min(1,mx/bm.width,mx/bm.height),w=Math.max(1,Math.round(bm.width*s)),h=Math.max(1,Math.round(bm.height*s));
   var c=document.createElement("canvas");c.width=w;c.height=h;var g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(bm,0,0,w,h);if(bm.close)bm.close();
   return c.toDataURL("image/jpeg",0.75);
 }
@@ -1728,7 +1728,7 @@ document.addEventListener("change",function(e){
   if(t.id==="mk_pf"&&f){
     var room=3-mkPics.length,fs=Array.from(t.files).slice(0,room);
     if(t.files.length>room)toast("Maximum 3 photos");
-    Promise.all(fs.map(mkPhoto)).then(function(us){us.forEach(function(u){if(mkPics.length<3)mkPics.push(u);});mkStrip();}).catch(function(){toast("Could not read that image");});
+    Promise.all(fs.map(function(f){return mkPhoto(f);})).then(function(us){us.forEach(function(u){if(mkPics.length<3)mkPics.push(u);});mkStrip();}).catch(function(){toast("Could not read that image");});
   }else if(t.id==="qpf"&&ADMIN&&f){
     var id=$("qp_rider").value;lastQp=id;
     blobToPic(f).then(function(u){
