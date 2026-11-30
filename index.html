@@ -1800,7 +1800,7 @@ function teamFit(blob){return createImageBitmap(blob).then(function(bm){var s=Ma
 function teamMsg(t){var m=$("tm_msg");if(m)m.textContent=t||"";}
 document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest('[data-t="team"]'))curTeam=null;},true);
 document.addEventListener("click",function(e){
-  var c=e.target.closest("[data-team]");if(c){var tc=c.dataset.team;if(!canOpenTeam(tc)){toast(isGuest()?"Log in as a team member to open your team":"Only "+teamName(tc)+" members can open this team");return;}curTeam=tc;teamGrp=null;teamSub="pole";render();window.scrollTo(0,0);return;}
+  var c=e.target.closest("[data-team]");if(c){var tc=c.dataset.team;if(!canOpenTeam(tc)){var U0=window.__cpbUser,st0=U0&&U0.state;if(U0&&st0!=="member"){try{if(window.__cpbRecheck)window.__cpbRecheck();}catch(_){}}toast(isGuest()?(!U0?"Log in as a team member to open your team":st0==="pending"?"Your registration is waiting for approval. Checking again\u2026":st0==="unverified"?"Verify your email first, then try again":st0==="rejected"?"Your registration was not approved":"Checking your account\u2026 try again in a moment"):"Only "+teamName(tc)+" members can open this team");return;}curTeam=tc;teamGrp=null;teamSub="pole";render();window.scrollTo(0,0);return;}
   var ts=e.target.closest("[data-ts]");if(ts){teamSub=ts.dataset.ts;render();return;}
   var tg=e.target.closest("[data-tg]");if(tg){teamGrp=tg.dataset.tg==="all"?null:parseInt(tg.dataset.tg,10);render();return;}
   if(e.target.id==="tback"){curTeam=null;render();window.scrollTo(0,0);return;}
@@ -2281,6 +2281,8 @@ function evaluate(u){
     }).catch(function(){setState(u,"error");});
   });
 }
+window.__cpbRecheck=function(){if(CU)evaluate(CU);};
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&CU&&window.__cpbUser&&window.__cpbUser.state!=="member"&&!isRider(CU))evaluate(CU);});
 function doOut(e){if(e)e.preventDefault();closeAcct();fb().then(function(f){return f.A.signOut(f.auth);}).then(function(){location.hash="#welcome";});}
 function closeAcct(){var d=document.getElementById("acctDlg");if(d)d.remove();}
 function openAcct(){

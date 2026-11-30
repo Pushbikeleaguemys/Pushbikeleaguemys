@@ -173,9 +173,15 @@ function regHandle_(body){
   rows.forEach(function(r){
     if (who.verified && sh2.getRange(r, C.VER).getValue() !== true) { sh2.getRange(r, C.VER).setValue(true); flipped = true; try { mirrorRow_(sh2, r); } catch (err) {} }
   });
+  // an Approved row that somehow has no Rider ID yet (e.g. approved by pasting into the Sheet): issue it now
+  rows.forEach(function(r){
+    if (String(sh2.getRange(r, C.STATUS).getValue()).toLowerCase() === 'approved' && !sh2.getRange(r, C.RID).getValue()) {
+      try { assignRid_(sh2, r); mirrorRow_(sh2, r); } catch (err) {}
+    }
+  });
   var all = rows.map(function(r){ return sh2.getRange(r, 1, 1, REG_HEAD.length).getValues()[0]; });
   if (flipped) { try { notifyAdmin_(all[0], all.length); } catch (err) {} }
-  var ok = all.filter(function(v){ return String(v[C.STATUS-1]).toLowerCase() === 'approved' && v[C.RID-1]; });
+  var ok = all.filter(function(v){ return String(v[C.STATUS-1]).toLowerCase() === 'approved'; });
   var st = ok.length ? 'approved' : (all.every(function(v){ return String(v[C.STATUS-1]).toLowerCase() === 'rejected'; }) ? 'rejected' : 'pending');
   var first = ok[0] || all[0];
   return {status:st, riderId:String(first[C.RID-1]||''), team:String(first[C.CODE-1]||''),
