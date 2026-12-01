@@ -10,6 +10,13 @@
  * 3. Run  renameProSelangor()  ONCE (renames the sheet tab and the Team column to "RG Pro Selangor").
  * 4. Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy.  (Same web app URL.)
  *
+ * ONE-TIME SETUP SO "DELETE RIDER" ALSO REMOVES THE EMAIL LOGIN (skip it and Delete still erases the sheet record, but the login stays)
+ * a. Apps Script > Project Settings > Google Cloud Platform (GCP) Project > Change project, and enter the project NUMBER of your
+ *    Firebase project (Firebase console > Project settings > General). The account running this script must be an Owner/Editor of it.
+ * b. Project Settings > tick "Show appsscript.json manifest file in editor", open appsscript.json and make sure "oauthScopes" contains
+ *    "https://www.googleapis.com/auth/cloud-platform" (see the example the developer sent), then Save.
+ * c. Run  authorizeLoginDelete()  ONCE from the editor and accept the permission prompt. Then redeploy (step 4 above).
+ *
  * HOW SEVERAL RIDERS ON ONE EMAIL WORK
  * - One parent = one email = one login. Every child gets their OWN row in "Sign up details".
  * - The first child keeps the plain UID. Extra children use UID + "#2", "#3", ...  (so nothing existing changes).
@@ -17,6 +24,7 @@
  * - When the parent logs in, the app shows all their approved children.
  */
 var SHEET_ID = '1pF-kWBA4IkYBq76gwUF0t1wYSB2a5n_gRE5hlCJQ3w4';   // your "sign up details" Google Sheet
+var FIREBASE_PROJECT_ID = 'pushbike-leaguemy';   // Firebase project id (used to remove a deleted rider's email login)
 var FIREBASE_API_KEY = 'AIzaSyCbnx37DZ_qn24snAHTptXkvkzh5nHNqdU';
 var REG_SHEET = 'Sign up details';   // tab name created inside that Sheet
 var REG_HEAD = ['Timestamp','UID','Email','Email Verified','Rider Name','Nickname','Team','Team Code','Date of Birth','Bib','Parent Name','Phone','Status','Rider ID'];
@@ -275,6 +283,26 @@ function assignRid_(sh, row){
   } finally { lock.releaseLock(); }
 }
 
+// Remove one parent's email login (Firebase Authentication user). Needs the one-time setup described at the top of this file.
+// Run ONCE: triggers the permission prompt for the Firebase / Cloud scope and tests that the project link works.
+function authorizeLoginDelete(){
+  var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + FIREBASE_PROJECT_ID + '/accounts:lookup', {
+    method:'post', contentType:'application/json', muteHttpExceptions:true,
+    headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, payload: JSON.stringify({localId:['none']})
+  });
+  Logger.log('HTTP ' + r.getResponseCode() + ' (200 or 400 USER_NOT_FOUND = working; 403 = project not linked / no permission)');
+}
+function deleteLogin_(uid){
+  var res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + FIREBASE_PROJECT_ID + '/accounts:delete', {
+    method:'post', contentType:'application/json', muteHttpExceptions:true,
+    headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()},
+    payload: JSON.stringify({localId: uid})
+  });
+  var code = res.getResponseCode(), txt = res.getContentText();
+  if (code === 200 || /USER_NOT_FOUND/.test(txt)) return 'removed';
+  throw new Error('HTTP ' + code + ' ' + txt.replace(/\s+/g,' '));
+}
+
 // ---- Admin tab in the app: list registrations + approve / reject ----
 function regHash_(s){
   var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
@@ -319,7 +347,13 @@ function adminHandle_(body){
         if (t) { var tr = findRow_(t, duid); while (tr) { t.deleteRow(tr); tr = findRow_(t, duid); } }
       });
     } finally { lockD.releaseLock(); }
-    return {ok:true, deleted:duid};
+    // when this was the LAST rider on that email, also remove the parent's email login from Firebase
+    var login = 'kept';
+    try {
+      var baseUid = duid.split('#')[0];
+      if (!acctRows_(sh, baseUid).length) login = deleteLogin_(baseUid);
+    } catch (err) { login = 'failed: ' + String(err && err.message || err).slice(0, 160); }
+    return {ok:true, deleted:duid, login:login};
   }
   // adminset: {uid, status: Approved | Rejected | Pending}   (uid may be a sibling key such as "abc#2")
   var st = String(body.status || '');

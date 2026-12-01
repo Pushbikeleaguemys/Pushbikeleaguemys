@@ -1182,12 +1182,12 @@ document.addEventListener("click",function(e){
   if(!ADMIN_PW)return;
   var uid=a.dataset.uid,x=REG.rows.filter(function(y){return y.uid===uid;})[0];if(!x||REG.busy[uid])return;
   var nres=x.rid?RES.filter(function(y){return y.rid===x.rid;}).length:0;
-  if(!confirm("Delete "+(x.name||x.email)+(x.rid?" ("+x.rid+")":"")+" completely?\n\nThis erases their sign-up record from the sheet and team tab"+(nres?" and "+nres+" race result(s)":"")+". It cannot be undone."))return;
+  if(!confirm("Delete "+(x.name||x.email)+(x.rid?" ("+x.rid+")":"")+" completely?\n\nThis erases their sign-up record from the sheet and team tab"+(nres?", "+nres+" race result(s)":"")+", and removes the parent\u2019s email login if this is their last rider. It cannot be undone."))return;
   REG.busy[uid]=1;regPaint();
-  regCall("admindelete",{uid:uid}).then(function(){
+  regCall("admindelete",{uid:uid}).then(function(j){
     REG.rows=REG.rows.filter(function(y){return y.uid!==uid;});REG.seen=regPending();
     if(x.rid&&nres){D.results=D.results.filter(function(y){return y.rid!==x.rid;});save();}
-    toast("Rider deleted");
+    toast(j.login==="removed"?"Rider and email login deleted":/^failed/.test(j.login||"")?"Record deleted, but the email login could NOT be removed (backend setup needed)":"Rider deleted (parent still has other riders, login kept)");
   }).catch(function(er){toast("Could not delete: "+(/unknown|bad/i.test(er.message)?"deploy the latest registrations backend first":er.message));})
     .then(function(){delete REG.busy[uid];regPaint();if(nres)rerender();});
 });
