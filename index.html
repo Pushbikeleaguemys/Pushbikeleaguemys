@@ -1080,6 +1080,7 @@ function regRow(x){
   if(x.status!=="Approved")b+='<button type="button" class="btn" data-act="reg-approve" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>'+(busy?'Please wait…':'Approve')+'</button>';
   if(x.status==="Pending")b+='<button type="button" class="btn no" data-act="reg-reject" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>Reject</button>';
   if(x.status==="Approved"||x.status==="Rejected")b+='<button type="button" class="btn s" data-act="reg-pending" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>Move back to pending</button>';
+  b+='<button type="button" class="btn no" data-act="reg-del" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>Delete</button>';
   var more=(Array.isArray(x.riders)?x.riders.slice(1):[]).map(function(k){return'<br>+ <b>'+esc(k.name||k.riderName||k.nick||"(no name)")+'</b> · '+esc(k.team||k.teamCode||"")+(k.nick?' · '+esc(k.nick):'')+(k.bib?' · bib '+esc(k.bib):'')+(k.dob?' · born '+esc(k.dob):'')+(k.rid?' · '+esc(k.rid):'');}).join("");
   return'<div class="regrow"><h4>'+esc(x.name||x.nick||"(no name)")+tag+(x.rid?'<span class="regtag rid">'+esc(x.rid)+'</span>':'')+(x.verified?'':'<span class="regtag warn">Email not verified</span>')+'</h4>'
    +'<div class="meta"><b>'+esc(x.team)+'</b>'+(x.nick?' · '+esc(x.nick):'')+(x.bib?' · bib '+esc(x.bib):'')+(x.dob?' · born '+esc(x.dob):'')+more
@@ -1133,6 +1134,62 @@ document.addEventListener("click",function(e){
     toast(st==="Approved"?"Approved · "+(j.row.rid||"Rider ID issued"):st==="Rejected"?"Rejected":"Moved back to pending");
   }).catch(function(er){toast("Could not update: "+er.message);})
     .then(function(){delete REG.busy[uid];regPaint();});
+});
+
+
+/* ---- Admin: find a rider + delete the whole record ---- */
+var RS={q:""};
+(function(){var st=document.createElement("style");st.textContent='.rsq{width:100%;box-sizing:border-box;font:inherit;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin:6px 0 4px}.rsrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}.rsrow .rsm{min-width:0;font-size:13px;opacity:.85;margin-top:2px;word-break:break-word}.rsrow h4{margin:0;font-size:15px}.rsrow .btn{width:auto;padding:8px 12px;flex:none}';document.head.appendChild(st);})();
+function rsMatch(hay,q){return hay.toLowerCase().indexOf(q)>=0;}
+function rsInner(){
+  var q=RS.q.trim().toLowerCase();
+  if(q.length<2)return'<p class="note" style="margin:4px 0">Type at least 2 letters: name, nickname, Rider ID, team, bib, email, parent or phone.</p>';
+  var out=[];
+  REG.rows.forEach(function(x){
+    if(rsMatch([x.name,x.nick,x.rid,x.team,x.code,x.bib,x.email,x.parent,x.phone].join(" "),q))out.push({k:"reg",x:x});
+  });
+  (RIDERS||[]).forEach(function(r){
+    if(rsMatch([r.nick,r.name,r.id,r.bib,"CorePushBike CPB"].join(" "),q))out.push({k:"ros",r:r});
+  });
+  if(!out.length)return'<p class="note" style="margin:4px 0">No rider found.</p>';
+  var more=out.length>30;out=out.slice(0,30);
+  return out.map(function(o){
+    if(o.k==="reg"){var x=o.x,busy=!!REG.busy[x.uid];
+      return'<div class="rsrow"><div style="min-width:0"><h4>'+esc(x.name||x.nick||"(no name)")+' <span class="regtag '+(x.status==="Approved"?'ok':x.status==="Rejected"?'warn':'')+'">'+esc(x.status)+'</span>'+(x.rid?' <span class="regtag rid">'+esc(x.rid)+'</span>':'')+'</h4><div class="rsm"><b>'+esc(x.team)+'</b>'+(x.nick?' · '+esc(x.nick):'')+(x.bib?' · bib '+esc(x.bib):'')+(x.dob?' · born '+esc(x.dob):'')+'<br>Parent: '+esc(x.parent||"-")+(x.phone?' · '+esc(x.phone):'')+'<br>'+esc(x.email)+'</div></div>'
+       +'<button type="button" class="btn no" style="background:#e5232d;color:#fff;border-color:#e5232d" data-act="rs-del-reg" data-uid="'+esc(x.uid)+'"'+(busy?' disabled':'')+'>'+(busy?'Deleting…':'Delete')+'</button></div>';}
+    var r=o.r,n=RES.filter(function(y){return y.rid===r.id;}).length;
+    return'<div class="rsrow"><div style="min-width:0"><h4>'+esc(r.nick||r.name||r.id)+' <span class="regtag rid">'+esc(r.id)+'</span></h4><div class="rsm"><b>CorePushBike</b>'+(r.name?' · '+esc(r.name):'')+(r.bib?' · bib '+esc(r.bib):'')+' · '+n+' result'+(n===1?'':'s')+'</div></div>'
+     +'<button type="button" class="btn no" style="background:#e5232d;color:#fff;border-color:#e5232d" data-act="rs-del-ros" data-id="'+esc(r.id)+'">Delete</button></div>';
+  }).join("")+(more?'<p class="note">Showing the first 30. Type more to narrow down.</p>':'');
+}
+function rsPaint(){var c=$("rsres");if(c)c.innerHTML=rsInner();}
+var rsRegPaint0=regPaint;regPaint=function(){rsRegPaint0();rsPaint();};
+var rsViewAdmin0=viewAdmin;
+viewAdmin=function(){
+  var h=rsViewAdmin0();
+  return'<h3>Find a rider</h3><div class="card" id="rscard"><b>Search riders</b><p class="note" style="margin:2px 0">Finds sign-ups and CorePushBike riders. Delete removes the rider’s whole record.</p><input type="search" id="rsq" class="rsq" placeholder="Search name, Rider ID, team, email…" value="'+esc(RS.q)+'" autocomplete="off"><div id="rsres">'+rsInner()+'</div></div>'+h;
+};
+document.addEventListener("input",function(e){if(e.target&&e.target.id==="rsq"){RS.q=e.target.value;rsPaint();}});
+document.addEventListener("click",function(e){
+  var a=e.target.closest&&e.target.closest("[data-act]");if(!a||!ADMIN)return;var act=a.dataset.act;
+  if(act==="rs-del-ros"){
+    var rid=a.dataset.id,r=byId[rid];if(!r)return;var n=RES.filter(function(x){return x.rid===rid;}).length;
+    if(!confirm("Delete "+(r.nick||r.id)+" ("+rid+") and their "+n+" race result(s)? This erases the whole record and cannot be undone."))return;
+    D.riders=D.riders.filter(function(y){return y.id!==rid;});D.results=D.results.filter(function(x){return x.rid!==rid;});
+    save();openRider=null;rerender();toast("Rider deleted");return;
+  }
+  if(act!=="rs-del-reg"&&act!=="reg-del")return;
+  if(!ADMIN_PW)return;
+  var uid=a.dataset.uid,x=REG.rows.filter(function(y){return y.uid===uid;})[0];if(!x||REG.busy[uid])return;
+  var nres=x.rid?RES.filter(function(y){return y.rid===x.rid;}).length:0;
+  if(!confirm("Delete "+(x.name||x.email)+(x.rid?" ("+x.rid+")":"")+" completely?\n\nThis erases their sign-up record from the sheet and team tab"+(nres?" and "+nres+" race result(s)":"")+". It cannot be undone."))return;
+  REG.busy[uid]=1;regPaint();
+  regCall("admindelete",{uid:uid}).then(function(){
+    REG.rows=REG.rows.filter(function(y){return y.uid!==uid;});REG.seen=regPending();
+    if(x.rid&&nres){D.results=D.results.filter(function(y){return y.rid!==x.rid;});save();}
+    toast("Rider deleted");
+  }).catch(function(er){toast("Could not delete: "+(/unknown|bad/i.test(er.message)?"deploy the latest registrations backend first":er.message));})
+    .then(function(){delete REG.busy[uid];regPaint();if(nres)rerender();});
 });
 
 

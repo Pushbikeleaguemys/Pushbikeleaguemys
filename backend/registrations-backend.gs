@@ -142,7 +142,7 @@ function iso_(v){
 
 function regHandle_(body){
   if (body && body.action === 'roster') return rosterOut_();   // public roster (also reachable here if doPost does not answer it first)
-  if (body && (body.action === 'adminlist' || body.action === 'adminset')) return adminHandle_(body);
+  if (body && (body.action === 'adminlist' || body.action === 'adminset' || body.action === 'admindelete')) return adminHandle_(body);
   if (!body || (body.action !== 'register' && body.action !== 'mystatus' && body.action !== 'addrider')) return null;
   var who = verifyToken_(body.idToken);
   if (!who) return {error:'bad token'};
@@ -304,6 +304,22 @@ function adminHandle_(body){
   if (body.action === 'adminlist') {
     var last = sh.getLastRow(), rows = last < 2 ? [] : sh.getRange(2, 1, last-1, REG_HEAD.length).getValues();
     return {ok:true, rows: rows.filter(function(v){ return v[C.UID-1]; }).map(rowObj_).reverse()};   // newest first
+  }
+  // admindelete: {uid} erases the whole record of ONE rider (master row + its copy in every team tab)
+  if (body.action === 'admindelete') {
+    var duid = String(body.uid || '');
+    if (!duid) return {error:'bad uid'};
+    var lockD = LockService.getScriptLock(); lockD.waitLock(20000);
+    try {
+      var drow = findRow_(sh, duid);
+      if (!drow) return {error:'registration not found'};
+      sh.deleteRow(drow);
+      Object.keys(TEAM_CODES).forEach(function(c){
+        var t = regSs_().getSheetByName(TEAM_CODES[c]);
+        if (t) { var tr = findRow_(t, duid); while (tr) { t.deleteRow(tr); tr = findRow_(t, duid); } }
+      });
+    } finally { lockD.releaseLock(); }
+    return {ok:true, deleted:duid};
   }
   // adminset: {uid, status: Approved | Rejected | Pending}   (uid may be a sibling key such as "abc#2")
   var st = String(body.status || '');
