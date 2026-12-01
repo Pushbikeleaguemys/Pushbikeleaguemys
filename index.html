@@ -1605,6 +1605,109 @@ evFetch(true);
 setInterval(function(){if(tab==="races"&&!document.hidden&&!document.querySelector("#modal.on"))evFetch(true);},30000);
 
 
+/* ---- 2027 (any year) full-year calendar + bulk add for race events ---- */
+(function(){
+var st=document.createElement("style");
+st.textContent='.evpills{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:14px 0 4px}.evpill{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}.evpill.on{background:var(--ink);color:var(--bg,#fff);border-color:var(--ink)}.evpills .evbulk{margin-left:auto}'
++'.ycm{margin-top:12px}.ycmh{display:flex;justify-content:space-between;align-items:baseline;padding:2px 4px 6px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:12px;opacity:.75}.ycmh small{font-weight:600;text-transform:none;letter-spacing:0}'
++'.ycr{display:flex;gap:12px;align-items:flex-start;padding:11px 12px;border-top:1px solid var(--line)}.ycr:first-child{border-top:0}.ycd{min-width:46px;text-align:center;line-height:1}.ycd b{display:block;font-size:22px}.ycd small{font-size:11px;opacity:.7;text-transform:uppercase}.ycr .evn{font-weight:700}.ycr .evl{font-size:13px;opacity:.8;margin-top:2px}.ycr.past{opacity:.55}.ycempty{padding:11px 12px;font-size:13px;opacity:.55}'
++'#ev_bulk{width:100%;min-height:200px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:var(--ink);box-sizing:border-box}.evprev{font-size:13px;margin:8px 0;max-height:150px;overflow:auto}.evprev .bad{color:var(--hot)}';
+st.textContent+='.ycg{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:4px 14px}.yccal{padding:10px 10px 12px}.ycwd,.ycdays{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.ycwd i{font-style:normal;font-size:11px;font-weight:700;opacity:.55;padding-bottom:4px}.ycdy{position:relative;aspect-ratio:1.25;display:flex;align-items:center;justify-content:center;font:inherit;font-size:14px;border-radius:10px;border:0;background:none;color:var(--ink);padding:0}.ycdy.today{box-shadow:inset 0 0 0 1.5px var(--ink)}.ycdy.has{font-weight:800;background:var(--chip);cursor:pointer}.ycdy.has u{position:absolute;bottom:4px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#e5232d}.yce{aspect-ratio:1.25}.evdet .evposter{width:100%;max-height:60vh;object-fit:contain;border-radius:10px;margin-bottom:10px}.evdet{padding:10px 0;border-top:1px solid var(--line)}.evdet:first-of-type{border-top:0}';document.head.appendChild(st);
+var MON=["January","February","March","April","May","June","July","August","September","October","November","December"],M3=MON.map(function(m){return m.slice(0,3).toLowerCase();}),WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+var evYV="up";
+function evYears(){var s={2027:1};evList().forEach(function(x){var y=(x.date||"").slice(0,4);if(/^\d{4}$/.test(y))s[y]=1;});return Object.keys(s).sort();}
+function evParseDate(s,defY){
+  s=String(s||"").trim();var y,m,d,a;
+  if(a=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)){y=+a[1];m=+a[2];d=+a[3];}
+  else if(a=/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s)){d=+a[1];m=+a[2];y=+a[3];}
+  else if(a=/^(\d{1,2})(?:\s*[-–]\s*\d{1,2})?\s+([A-Za-z]{3})[A-Za-z]*\.?,?\s*(\d{4})?$/.exec(s)){d=+a[1];m=M3.indexOf(a[2].toLowerCase())+1;y=a[3]?+a[3]:defY;}
+  else return"";
+  var t=new Date(y,m-1,d);if(!m||t.getFullYear()!==y||t.getMonth()!==m-1||t.getDate()!==d)return"";
+  return y+"-"+("0"+m).slice(-2)+"-"+("0"+d).slice(-2);
+}
+function evParseBulk(txt,defY){
+  var ok=[],bad=[],have={};evList().forEach(function(x){have[(x.date||"")+"|"+String(x.name||"").trim().toLowerCase()]=1;});
+  String(txt||"").split(/\r?\n/).forEach(function(line,i){
+    line=line.trim();if(!line)return;
+    var p=line.split(/\t|\s*\|\s*/).map(function(s){return s.trim();});
+    var date=evParseDate(p[0],defY);
+    if(p.length<3||!date||!p[1]||!p[2]){bad.push("Line "+(i+1)+": "+line.slice(0,60));return;}
+    var lk=(p[3]||"").trim();if(lk&&!/^https?:\/\//i.test(lk))lk="https://"+lk;if(lk&&!/^https?:\/\/[^\s"'<>]+$/i.test(lk))lk="";
+    var key=date+"|"+p[1].toLowerCase();
+    if(have[key]){bad.push("Line "+(i+1)+": already exists ("+p[1].slice(0,40)+")");return;}
+    have[key]=1;ok.push({date:date,name:p[1],location:p[2],link:lk});
+  });
+  return{ok:ok,bad:bad};
+}
+var viewEvents0=viewEvents;
+viewEvents=function(){
+  evFetch();
+  var yrs=evYears();if(evYV!=="up"&&yrs.indexOf(evYV)<0)evYV="up";
+  var pills='<div class="evpills">'+'<button type="button" class="evpill'+(evYV==="up"?' on':'')+'" data-act="ev-view" data-v="up">Upcoming</button>'
+   +yrs.map(function(y){return'<button type="button" class="evpill'+(evYV===y?' on':'')+'" data-act="ev-view" data-v="'+y+'">'+y+' calendar</button>';}).join("")
+   +(ADMIN?'<button type="button" class="btn s evbulk" style="width:auto;padding:8px 12px" data-act="ev-bulk">+ Bulk add</button>':'')+'</div>';
+  if(evYV==="up")return pills+viewEvents0();
+  var L=evList().filter(function(x){return(x.date||"").slice(0,4)===evYV;}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:(a.name<b.name?-1:1);});
+  var t=evToday(),h=pills+'<div class="evhead" style="margin-top:10px"><h3 style="margin:0">'+evYV+' race calendar</h3><span class="note" style="margin:0">'+L.length+' race'+(L.length===1?'':'s')+'</span></div>';
+  if(ADMIN&&!mkReady())h+='<p class="note" style="margin:6px 2px 0">Marketplace server not connected yet, so events are saved on this device only.</p>';
+  else if(EVERR)h+='<p class="note" style="margin:6px 2px 0;color:var(--hot)">Could not reach the server. Showing the last loaded events.</p>';
+  var by={};L.forEach(function(x){(by[x.date]=by[x.date]||[]).push(x);});
+  h+='<div class="ycg">';
+  for(var mi=0;mi<12;mi++){
+    var first=new Date(+evYV,mi,1).getDay(),dim=new Date(+evYV,mi+1,0).getDate(),cnt=L.filter(function(x){return x.date.slice(5,7)===("0"+(mi+1)).slice(-2);}).length;
+    h+='<div class="ycm"><div class="ycmh"><span>'+MON[mi]+' '+evYV+'</span><small>'+(cnt?cnt+' race'+(cnt===1?'':'s'):'')+'</small></div><div class="card yccal"><div class="ycwd">'+WD.map(function(w){return'<i>'+w.slice(0,2)+'</i>';}).join("")+'</div><div class="ycdays">';
+    for(var k=0;k<first;k++)h+='<span class="yce"></span>';
+    for(var d=1;d<=dim;d++){
+      var ds=evYV+"-"+("0"+(mi+1)).slice(-2)+"-"+("0"+d).slice(-2),has=by[ds];
+      h+=has?'<button type="button" class="ycdy has'+(ds===t?' today':'')+'" data-act="ev-day" data-d="'+ds+'" aria-label="'+d+' '+MON[mi]+': '+has.length+' race">'+d+'<u></u></button>':'<span class="ycdy'+(ds===t?' today':'')+'">'+d+'</span>';
+    }
+    h+='</div></div></div>';
+  }
+  h+='</div>';
+  return h;
+};
+function evBulkPrev(){
+  var ta=$("ev_bulk"),pv=$("ev_bprev"),go=$("ev_bgo");if(!ta||!pv)return;
+  var y=parseInt(($("ev_by")||{}).value,10)||2027,r=evParseBulk(ta.value,y);
+  pv.innerHTML=(r.ok.length?'<b>'+r.ok.length+' race'+(r.ok.length===1?'':'s')+' ready</b>':'<span class="note">Nothing to add yet</span>')+r.bad.map(function(b){return'<div class="bad">⚠ '+esc(b)+'</div>';}).join("");
+  if(go){go.disabled=!r.ok.length;go.textContent=r.ok.length?"Add "+r.ok.length+" race"+(r.ok.length===1?"":"s"):"Add races";}
+}
+function evBulkForm(){
+  if(!ADMIN)return;
+  modal('<h2 class="mh">Bulk add race events</h2>'
+   +'<p class="note" style="margin:0 0 8px">One race per line: <b>date | race name | location | website (optional)</b>.<br>Date can be 2027-03-14, 14/03/2027, or 14 Mar (uses the year below). For a 2-day race write 14-15 Mar; the first day is used. You can also paste rows straight from Excel / Google Sheets.</p>'
+   +'<label class="fl"><span>Year for dates without a year</span><input id="ev_by" type="number" value="2027" min="2020" max="2100"></label>'
+   +'<textarea id="ev_bulk" placeholder="2027-01-30 | M8 Kelantan Pushbike Cup 2027 | Kota Bharu, Kelantan\n14/02/2027 | CorePushBike Fun Race 2027 | Shah Alam, Selangor | https://example.com\n7 Mar | Semenyih Funrace 2027 | Semenyih, Selangor"></textarea>'
+   +'<div class="evprev" id="ev_bprev"></div>'
+   +'<div class="brow"><button type="button" class="btn s" data-act="close">Cancel</button><button type="button" class="btn" id="ev_bgo" data-primary data-act="ev-bulkgo" disabled>Add races</button></div>');
+  evBulkPrev();
+}
+function evBulkGo(btn){
+  if(!ADMIN)return;
+  var r=evParseBulk(($("ev_bulk")||{}).value,parseInt(($("ev_by")||{}).value,10)||2027);if(!r.ok.length)return;
+  btn.disabled=true;btn.textContent="Saving…";
+  var now=Date.now(),recs=r.ok.map(function(x,i){return{id:"e"+(now+i).toString(36)+Math.random().toString(36).slice(2,5),name:x.name,date:x.date,location:x.location,link:x.link,ts:now+i};});
+  function fin(){closeModal();evYV=recs.map(function(x){return x.date.slice(0,4);}).sort()[0];render();toast(recs.length+" races added");}
+  if(mkReady()){
+    var chain=Promise.resolve();
+    recs.forEach(function(rec){chain=chain.then(function(){return evReq("PUT",rec.id,rec).then(function(){EVSH.push(rec);try{localStorage.setItem(LSE,JSON.stringify(EVSH));}catch(_){}});});});
+    chain.then(fin).catch(function(){render();btn.disabled=false;btn.textContent="Try again";toast("Some races could not be saved. Check your connection, then try again");});
+  }else{D.events=D.events||[];recs.forEach(function(rec){D.events.push(rec);});if(save())fin();else{btn.disabled=false;}}
+}
+document.addEventListener("click",function(e){
+  var a=e.target.closest("[data-act]");if(!a)return;var act=a.dataset.act;
+  if(act==="ev-view"){evYV=a.dataset.v;render();}
+  else if(act==="ev-day"){
+    var ds=a.dataset.d,L=evList().filter(function(x){return x.date===ds;});if(!L.length)return;
+    modal('<h2 class="mh">'+esc(fmtDate(ds))+'</h2>'+L.map(function(x){var ex=evExtra(x);return'<div class="evdet">'+(evPoster(x)?'<img class="evposter" src="'+esc(evPoster(x))+'" alt="Poster">':'')+'<div class="evn" style="font-size:17px;font-weight:800">'+esc(x.name)+'</div><div class="evl" style="margin:4px 0">📍 '+esc(x.location)+'</div><div class="evl">🏁 '+esc(evDays(x.date))+'</div>'+(evLink(x)?'<a class="btn" style="display:block;text-align:center;margin-top:10px;text-decoration:none" href="'+esc(evLink(x))+'" target="_blank" rel="noopener noreferrer">🌐 Race website</a>':'')+(ADMIN?'<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn s" data-act="ev-edit" data-id="'+esc(x.id)+'">Edit</button><button type="button" class="btn s" style="color:var(--hot)" data-act="ev-del" data-id="'+esc(x.id)+'">Delete</button></div>':'')+'</div>';}).join("")+'<button type="button" class="btn s" style="margin-top:10px" data-act="close">Close</button>');
+  }
+  else if(act==="ev-bulk")evBulkForm();
+  else if(act==="ev-bulkgo")evBulkGo(a);
+});
+document.addEventListener("input",function(e){var t=e.target;if(t&&(t.id==="ev_bulk"||t.id==="ev_by"))evBulkPrev();});
+window.__evParseBulk=evParseBulk;
+})();
+
 /* ---- upcoming events: barrel carousel ---- */
 function evDays(d){var p=(d||"").split("-");if(p.length!==3)return"";var a=new Date(+p[0],+p[1]-1,+p[2]),t=new Date();t.setHours(0,0,0,0);var n=Math.round((a-t)/864e5);return n<=0?"Today":n===1?"Tomorrow":"In "+n+" days";}
 function evCardC(x){
