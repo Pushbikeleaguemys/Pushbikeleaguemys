@@ -291,6 +291,7 @@ function authorizeLoginDelete(){
     headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, payload: JSON.stringify({localId:['none']})
   });
   Logger.log('HTTP ' + r.getResponseCode() + ' (200 or 400 USER_NOT_FOUND = working; 403 = project not linked / no permission)');
+  Logger.log(r.getContentText().replace(/\s+/g,' ').slice(0,700));
 }
 function deleteLogin_(uid){
   var res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + FIREBASE_PROJECT_ID + '/accounts:delete', {
