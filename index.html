@@ -1923,7 +1923,7 @@ window.__cpbHero={
   remove:function(){return heroAuth().then(function(){return dpPost({action:"delpic",rid:HERO_ID,auth:dpAuth()});}).then(function(){delete DPICS[HERO_ID];dpCache();});}
 };
 /* ---- Team tab: pick a team, see its riders; admin uploads the team logo (stored in Google Drive with rider photos as TEAM_<code>) ---- */
-var TEAM_LIST=[["CPB","CorePushBike"],["KLR","KL Rocket"],["ADD","ADDA Cycle"],["JBR","JB Rocket"],["RAF","Rafa Kids"],["LIR","Lion Rocket"],["M8","M8"],["PRS","RG Pro Selangor"],["FWN","Fawn Speed"],["DKH","Dark Horse"],["TOR","Tornado Rider"],["SHK","Sharkspeed"]];
+var TEAM_LIST=[["CPB","CorePushBike"],["KLR","KL Rocket"],["ADD","ADDA Cycle"],["JBR","JB Rocket"],["RAF","Rafa Kids"],["LIR","Lion Rocket"],["M8","M8"],["PRS","RG Pro Selangor"],["FWN","Fawn Speed"],["DKH","Dark Horse"],["TOR","Tornado Rider"],["SHK","Sharkspeed"],["NT","No team"]];
 var curTeam=null,teamGrp=null;
 function myTeam(){var U=window.__cpbUser;if(!U||isGuest())return"";var t=String(U.team||"").toUpperCase();if(!t&&U.riderId)t=String(U.riderId).replace(/\d+$/,"").toUpperCase();return t;}
 function myTeams(){var U=window.__cpbUser,a=[myTeam()];if(U&&!isGuest())(U.riders||[]).forEach(function(x){var t=String(x&&x.team||"").toUpperCase();if(!t&&x&&x.riderId)t=String(x.riderId).replace(/\d+$/,"").toUpperCase();if(t)a.push(t);});return a.filter(Boolean);}
