@@ -1555,16 +1555,35 @@ function evExtra(x){
 }
 function evList(){return(mkReady()?EVSH:(D.events||[])).slice();}
 function evFind(id){var L=evList();for(var i=0;i<L.length;i++)if(L[i].id===id)return L[i];return null;}
+var EVWHY="";
+function evOnce(){
+  return new Promise(function(ok,no){
+    var t=setTimeout(function(){no(new Error("timed out"));},20000);
+    evReq("GET").then(function(o){
+      clearTimeout(t);
+      if(o&&(o.error||o.ok===true))no(new Error(o.error?"script said: "+o.error:"script did not return events"));else ok(o);
+    },function(e){clearTimeout(t);no(e);});
+  });
+}
+function evLoad(tries){
+  return evOnce().catch(function(e){
+    if(tries<=1)throw e;
+    return new Promise(function(r){setTimeout(r,tries===3?2000:5000);}).then(function(){return evLoad(tries-1);});
+  });
+}
+function evErrNote(){
+  return'<p class="note" style="margin:6px 2px 0;color:var(--hot)">Could not reach the server. Showing the last loaded events. <button type="button" class="ebtn" data-act="ev-retry">Try again</button>'+(ADMIN&&EVWHY?'<br><small>Admin detail: '+esc(EVWHY)+'</small>':'')+'</p>';
+}
 function evFetch(force){
   if(!mkReady()||EVBUSY)return;
   if(!force&&Date.now()-EVLAST<8000)return;
   EVBUSY=true;EVLAST=Date.now();
-  evReq("GET").then(function(o){
+  evLoad(3).then(function(o){
     var list=o?Object.keys(o).filter(function(k){return o[k]&&typeof o[k]==="object";}).map(function(k){return Object.assign({},o[k],{id:k});}):[];
-    var changed=JSON.stringify(list)!==JSON.stringify(EVSH)||EVERR;EVERR=false;EVSH=list;
+    var changed=JSON.stringify(list)!==JSON.stringify(EVSH)||EVERR;EVERR=false;EVWHY="";EVSH=list;
     try{localStorage.setItem(LSE,JSON.stringify(EVSH));}catch(_){}
     if(changed&&tab==="races"&&!document.querySelector("#modal.on"))render();
-  }).catch(function(){var was=EVERR;EVERR=true;if(!was&&tab==="races"&&!document.querySelector("#modal.on"))render();}).then(function(){EVBUSY=false;});
+  }).catch(function(er){var why=String(er&&er.message||er),redraw=!EVERR||why!==EVWHY||force==="manual";EVERR=true;EVWHY=why;EVBUSY=false;if(redraw&&tab==="races"&&!document.querySelector("#modal.on"))render();}).then(function(){EVBUSY=false;});
 }
 function evToday(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2);}
 function evCard(x,past){
@@ -1581,7 +1600,7 @@ function viewEvents(){
   var past=L.filter(function(x){return(x.date||"")<t;}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0;});
   var h='<div class="evhead" style="margin-top:14px"><h3 style="margin:0">Race events</h3>'+(ADMIN?'<button type="button" class="btn" style="width:auto;padding:10px 14px" data-act="ev-add">+ Add race event</button>':'')+'</div>';
   if(ADMIN&&!mkReady())h+='<p class="note" style="margin:6px 2px 0">Marketplace server not connected yet, so events are saved on this device only.</p>';
-  else if(EVERR)h+='<p class="note" style="margin:6px 2px 0;color:var(--hot)">Could not reach the server. Showing the last loaded events.</p>';
+  else if(EVERR)h+=evErrNote();
   if(!L.length)return h+'<div class="card empty" style="margin-top:8px">No race events yet.</div>';
   if(up.length)h+='<div class="evsub">Upcoming <span style="text-transform:none;font-weight:600">· swipe left or right</span></div><div class="evcarw"><button type="button" class="evnav p" data-evnav="-1" aria-label="Previous event">‹</button><div class="evcar" id="evcar">'+up.map(evCardC).join("")+'</div><button type="button" class="evnav n" data-evnav="1" aria-label="Next event">›</button></div><div class="evcnt" id="evcnt"></div>';
   if(past.length)h+='<div class="evsub">Past events</div><div class="card" style="overflow:hidden">'+past.map(function(x){return evCard(x,true);}).join("")+'</div>';
@@ -1643,6 +1662,7 @@ document.addEventListener("click",function(e){
   }
   if(act.indexOf("ev-")!==0)return;
   if(act==="ev-poster"){var px=evFind(a.dataset.id);if(!px||!evPoster(px))return;modal('<img class="zoomimg" src="'+esc(evPoster(px))+'" alt="Poster"><div style="text-align:center;font-weight:700;margin:10px 0 2px">'+esc(px.name)+'</div>'+(evLink(px)?'<a class="btn" style="display:block;text-align:center;margin-top:8px;text-decoration:none" href="'+esc(evLink(px))+'" target="_blank" rel="noopener noreferrer">🌐 Race website</a>':'')+'<button type="button" class="btn s" style="margin-top:8px" data-act="close">Close</button>');return;}
+  if(act==="ev-retry"){a.disabled=true;a.textContent="Loading…";evFetch("manual");return;}
   if(act==="ev-rmpic"){EVPIC="";var pv=$("ev_pv"),rb=$("ev_rm"),fi=$("ev_file");if(pv)pv.style.display="none";if(rb)rb.style.display="none";if(fi)fi.value="";return;}
   if(act==="ev-add")evForm(null);
   else if(act==="ev-edit")evForm(a.dataset.id);
@@ -1707,7 +1727,7 @@ viewEvents=function(){
   var L=evList().filter(function(x){return(x.date||"").slice(0,4)===evYV;}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:(a.name<b.name?-1:1);});
   var t=evToday(),h=pills+'<div class="evhead" style="margin-top:10px"><h3 style="margin:0">'+evYV+' race calendar</h3><span class="note" style="margin:0">'+L.length+' race'+(L.length===1?'':'s')+'</span></div>';
   if(ADMIN&&!mkReady())h+='<p class="note" style="margin:6px 2px 0">Marketplace server not connected yet, so events are saved on this device only.</p>';
-  else if(EVERR)h+='<p class="note" style="margin:6px 2px 0;color:var(--hot)">Could not reach the server. Showing the last loaded events.</p>';
+  else if(EVERR)h+=evErrNote();
   var by={};L.forEach(function(x){(by[x.date]=by[x.date]||[]).push(x);});
   h+='<div class="ycg">';
   for(var mi=0;mi<12;mi++){
