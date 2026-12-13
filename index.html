@@ -352,7 +352,7 @@ var RIDERS,RES,byId,GROUPS;
 function totalRiders(){return RIDERS.length+(window.__cpbPending||0);}
 function syncData(){
   RIDERS=D.riders;RES=D.results;byId={};RIDERS.forEach(function(r){byId[r.id]=r;});
-  RES.forEach(function(x){if(isRangeCat(x.cat)){x.grp=null;x.half=0;x.rng=true;}else if(x.rng)x.rng=false;});
+  RES.forEach(function(x){if(isRangeCat(x.cat)||x.open){x.grp=null;x.half=0;x.rng=true;}else if(x.rng)x.rng=false;});
   GROUPS=[];RES.forEach(function(x){var k=gkey(x);if(k!=null&&GROUPS.indexOf(k)<0)GROUPS.push(k);});GROUPS.sort(function(a,b){return b-a;});
 }
 var PTS={1:10,2:8,3:6,4:4,5:2};            // 6th to 12th = 1 point
@@ -1027,6 +1027,7 @@ function rosterPull(force){
     });
     /* a sign-up the admin later rejected or deleted leaves the public total */
     for(var i=RIDERS.length-1;i>=0;i--){if(RIDERS[i].fromReg&&!seen[RIDERS[i].id]){delete byId[RIDERS[i].id];RIDERS.splice(i,1);del++;}}
+    if(window.__cpbApplyProfiles)window.__cpbApplyProfiles();
     if(add||del||upd){renderHeaderStats();try{if(window.__cpbLive)window.__cpbLive();}catch(_){}if(!document.querySelector("#modal.on"))render();}
   }).catch(function(){});
 }
@@ -2004,6 +2005,313 @@ document.addEventListener("change",function(e){
 });
 window.__cpbRefresh=function(){try{render();}catch(_){}};
 window.__cpbGo=function(t,rid){if(t==="admin"&&!ADMIN)t="board";tab=t;openRider=rid&&byId[rid]?rid:null;render();window.scrollTo(0,0);};
+/* ================= MY RIDER: owner profile editing + race result submissions ================= */
+/* Paste the web app URL of backend/riders-backend.gs here. While it is "" nothing is shared:
+   edits and submissions are saved on this device only (draft mode). */
+var RIDER_DB="";
+var MR_PREVIEW=false;
+function mrOn(){return mrLive()||MR_PREVIEW;}
+var MR_LS="cpb_rider_draft_v1",MR_CACHE="cpb_rider_public_v1";
+var MR={profiles:{},results:[],priv:{},mine:[],queue:[],qLoaded:false,qErr:"",who:""};
+
+function mrLive(){return/^https:\/\//.test(RIDER_DB);}
+function mrRead(k){try{return JSON.parse(localStorage.getItem(k)||"null");}catch(_){return null;}}
+function mrWrite(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(_){return false;}}
+function mrStore(){var s=mrRead(MR_LS)||{};s.profiles=s.profiles||{};s.priv=s.priv||{};s.subs=s.subs||[];return s;}
+function mrPublicOf(s){return{profiles:s.profiles,results:s.subs.filter(function(x){return x.status==="approved";}).map(function(x){var o=Object.assign({},x);delete o.proof;delete o.note;delete o.link;return o;})};}
+
+/* ---- one API, two back ends: the Google script, or this device (draft) ---- */
+function mrCall(body){
+  if(mrLive())return fetch(RIDER_DB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)}).then(function(r){if(!r.ok)throw new Error("Server error "+r.status);return r.json();}).then(function(j){if(!j||!j.ok)throw new Error((j&&j.error)||"Request failed");return j;});
+  return new Promise(function(res,rej){
+    var s=mrStore(),a=body.action,x;
+    function done(o){if(!mrWrite(MR_LS,s))return rej(new Error("Browser storage is full"));res(Object.assign({ok:true},o||{}));}
+    if(a==="public")return res(Object.assign({ok:true},mrPublicOf(s)));
+    if(a==="mine"){var ids=myRiderIds(),p={};ids.forEach(function(i){if(s.priv[i])p[i]=s.priv[i];});return res({ok:true,priv:p,subs:s.subs.filter(function(y){return ids.indexOf(y.rid)>=0;})});}
+    if(a==="saveProfile"){
+      var old=s.profiles[body.rid]||{},n=Object.assign({},old,body.rec);
+      if(body.photo){n.photo=body.photo;n.photoTs=Date.now();}
+      if(body.removePhoto){delete n.photo;delete n.photoTs;}
+      s.profiles[body.rid]=n;if(body.priv)s.priv[body.rid]=body.priv;return done();
+    }
+    if(a==="submit"){x=Object.assign({},body.sub,{sid:Date.now().toString(36)+Math.random().toString(36).slice(2,6),status:"pending",sentAt:Date.now(),proof:body.proof});s.subs.push(x);return done();}
+    if(a==="withdraw"){s.subs=s.subs.filter(function(y){return!(y.sid===body.sid&&y.status==="pending");});return done();}
+    if(a==="adminList")return res({ok:true,subs:s.subs,priv:s.priv});
+    if(a==="adminReview"){x=s.subs.filter(function(y){return y.sid===body.sid;})[0];if(!x)return rej(new Error("Submission not found"));x.status=body.decision;x.reason=body.reason||"";if(body.place!==undefined){x.place=body.place;}x.reviewedAt=Date.now();return done();}
+    if(a==="proof"){x=s.subs.filter(function(y){return y.sid===body.sid;})[0];return x&&x.proof?res({ok:true,data:x.proof}):rej(new Error("No proof photo"));}
+    rej(new Error("Unknown action"));
+  });
+}
+function mrWithAuth(body,asAdmin){
+  if(asAdmin){var c=asmCreds();if(mrLive()&&!c)return Promise.reject(new Error("Log out and log in again as admin, then retry"));if(c)body.auth={id:c.id,pw:c.pw};return mrCall(body);}
+  if(!mrLive())return mrCall(body);
+  if(!window.__cpbToken)return Promise.reject(new Error("Please log in again"));
+  return window.__cpbToken().then(function(t){body.idToken=t;return mrCall(body);});
+}
+function mrErr(e){var m=(e&&e.message)||"";return(!m||/fetch|network|load failed/i.test(m))?"Could not reach the rider server. Check your connection":m;}
+
+/* ---- merge shared data into the league ---- */
+function mrApplyProfiles(){
+  Object.keys(MR.profiles).forEach(function(id){
+    var r=byId[id],p=MR.profiles[id];if(!r||!p)return;
+    ["nick","name","g"].forEach(function(k){if(p[k])r[k]=p[k];});
+    if(p.bib!==undefined)r.bib=p.bib===""||p.bib==null?null:Number(p.bib);
+    if(p.born){r.born=Number(p.born);delete r.bi;}
+    if(p.bm)r.bm=Number(p.bm);
+  });
+}
+function mrAsResult(s){
+  return{row:"s_"+s.sid,sub:1,rid:s.rid,event:s.event,date:s.date,cat:s.cat,grp:s.open?null:Number(s.grp)||null,half:s.open?0:Number(s.half)||0,rng:false,open:!!s.open,
+    mode:Number(s.half)?"month":"year",raw:"",place:s.place===""||s.place==null?null:Number(s.place),status:s.finish||"",lvl:s.lvl==="novice"?"novice":"std",tag:s.lvl==="novice"?"NOVICE":"EXPERT",country:s.ovs?s.country:"",ovs:!!s.ovs};
+}
+function mrKey(x){return[x.rid,normKey(x.event),x.date||"",normKey(x.cat)].join("|");}
+var syncData0=syncData;
+syncData=function(){
+  syncData0();mrApplyProfiles();
+  if(!MR.results.length)return;
+  var have={};D.results.forEach(function(x){have[mrKey(x)]=1;});
+  var extra=MR.results.map(mrAsResult).filter(function(x){return byId[x.rid]&&!have[mrKey(x)];});
+  extra.forEach(function(x){if(x.open)x.rng=true;});
+  RES=D.results.concat(extra);
+  GROUPS=[];RES.forEach(function(x){var k=gkey(x);if(k!=null&&GROUPS.indexOf(k)<0)GROUPS.push(k);});GROUPS.sort(function(a,b){return b-a;});
+};
+window.__cpbApplyProfiles=mrApplyProfiles;
+window.__cpbResults=function(){return RES;};
+
+var picOf0=picOf;
+picOf=function(r){
+  var p=r&&MR.profiles[r.id];
+  if(p&&p.photo){var d=DPICS[r.id];if(!(d&&d.id&&Number(d.ts)>Number(p.photoTs)))return p.photo;}
+  return picOf0(r);
+};
+
+function mrRefreshViews(){
+  syncData();renderHeaderStats();
+  if(!document.querySelector("#modal.on"))render();
+  if(window.__cpbChip)window.__cpbChip();
+  try{if(window.__cpbLive)window.__cpbLive();}catch(_){}
+}
+function mrTake(j){MR.profiles=j.profiles||{};MR.results=j.results||[];}
+function mrPull(){
+  return mrCall({action:"public"}).then(function(j){
+    var sig=JSON.stringify([j.profiles,j.results]),changed=sig!==JSON.stringify([MR.profiles,MR.results]);
+    mrTake(j);if(mrLive())mrWrite(MR_CACHE,{profiles:MR.profiles,results:MR.results});
+    if(changed)mrRefreshViews();
+  }).catch(function(){});
+}
+function mrMine(){
+  if(!myRiderIds().length){MR.mine=[];if(!ADMIN&&!COACH)MR.priv={};return Promise.resolve();}
+  return mrWithAuth({action:"mine"}).then(function(j){MR.mine=j.subs||[];MR.priv=j.priv||{};if(!document.querySelector("#modal.on"))render();}).catch(function(){});
+}
+/* called by the login code whenever the signed-in user changes */
+window.__cpbMRUser=function(){var k=myRiderIds().join(",");if(k===MR.who)return;MR.who=k;mrMine();};
+
+/* ---- names shown on the account button ---- */
+window.__cpbNames=function(){
+  var seen={};return myRiderIds().filter(function(i){if(seen[i])return false;seen[i]=1;return true;}).map(function(i){var r=byId[i];return{id:i,nick:r?(r.nick||r.name):i};});
+};
+
+/* ---- edit my rider ---- */
+var mrPhoto=null,mrNoPhoto=false,mrProof=null;
+function mrDraftNote(){return mrLive()?"":'<p class="note" style="margin:8px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:10px"><b>Draft mode:</b> saved on this device only. Nothing is sent to the organiser yet.</p>';}
+function mrSel(label,id,opts,val){return'<label class="fl"><span>'+label+'</span><select id="'+id+'">'+opts.map(function(o){return'<option value="'+esc(o[0])+'"'+(String(o[0])===String(val)?" selected":"")+'>'+esc(o[1])+'</option>';}).join("")+'</select></label>';}
+function mrMonths(){return[["","Not set"]].concat(MN.map(function(m,i){return[i+1,m];}));}
+function mrEditForm(id){
+  var r=byId[id];if(!r||!isOwnRider(id))return;
+  mrPhoto=null;mrNoPhoto=false;
+  var pv=MR.priv[id]||{},base=(DETAILS&&DETAILS[id])||{},meas=Object.assign({},base,pv.measure||{}),t=riderTeam(id);
+  modal('<h2 class="mh">Edit my rider</h2><p class="note" style="margin:0">'+esc(id)+(t?' · '+esc(teamName(t)):'')+' · Rider ID and team can only be changed by the organiser.</p>'+mrDraftNote()
+   +'<div class="phrow"><div class="phbox" id="mr_pp">'+photoBox(r)+'</div><div><label class="btn s" style="display:block;text-align:center">Change photo<input type="file" id="mr_pf" accept="image/*" hidden></label><button type="button" class="btn s" data-act="mr-nophoto" style="margin-top:8px">Remove my upload</button></div></div>'
+   +fld("Nickname (shown in the app)","mr_nick",r.nick,'maxlength="40"')+fld("Full name","mr_name",r.name,'maxlength="80"')
+   +fld("Bib number","mr_bib",r.bib==null?"":r.bib,'inputmode="numeric" maxlength="4"')
+   +fld("Year of birth"+(r.bi?" (estimated, please confirm)":""),"mr_born",r.born==null?"":r.born,'inputmode="numeric" maxlength="4"')
+   +mrSel("Birth month","mr_bm",mrMonths(),r.bm||"")
+   +mrSel("Gender","mr_g",[["","Not set"],["Male","Male"],["Female","Female"]],r.g||"")
+   +(DETFIELDS.length?'<h3 style="margin:16px 0 0">Body &amp; bike measurements</h3><p class="note" style="margin:2px 0">Private: you, the coach and the admin.</p>'+DETFIELDS.map(function(k,i){return fld(esc(k),"mr_d"+i,meas[k]||"",'maxlength="60"');}).join(""):"")
+   +'<h3 style="margin:16px 0 0">Parent contact</h3><p class="note" style="margin:2px 0">Private: only the organiser sees this.</p>'
+   +fld("Parent / guardian name","mr_pname",pv.pname||"",'maxlength="80"')+fld("Phone no.","mr_phone",pv.phone||"",'inputmode="tel" maxlength="20"')
+   +'<p class="note" id="mr_err" style="color:#ff8a80;min-height:18px"></p>'
+   +'<div class="brow"><button type="button" class="btn s" data-act="close">Cancel</button><button type="button" class="btn" data-primary data-act="mr-save" data-id="'+esc(id)+'">Save changes</button></div>');
+}
+function mrSave(btn){
+  var id=btn.dataset.id;if(!isOwnRider(id))return;
+  var v=function(i){var e=$(i);return e?e.value.trim().replace(/\s+/g," "):"";},err=function(m){$("mr_err").textContent=m;};
+  var nick=v("mr_nick"),bib=v("mr_bib"),born=v("mr_born"),yr=new Date().getFullYear();
+  if(!nick)return err("Please enter a nickname.");
+  if(bib&&!/^\d{1,4}$/.test(bib))return err("Bib number must be digits only.");
+  if(born&&!(/^\d{4}$/.test(born)&&+born>=yr-18&&+born<=yr-1))return err("Enter a year of birth between "+(yr-18)+" and "+(yr-1)+".");
+  var measure=DETFIELDS.length?{}:((MR.priv[id]&&MR.priv[id].measure)||{});DETFIELDS.forEach(function(k,i){measure[k]=v("mr_d"+i);});
+  var body={action:"saveProfile",rid:id,rec:{nick:nick,name:v("mr_name")||nick,bib:bib,born:born,bm:v("mr_bm"),g:v("mr_g")},priv:{pname:v("mr_pname"),phone:v("mr_phone"),measure:measure}};
+  if(mrPhoto)body.photo=mrPhoto;else if(mrNoPhoto)body.removePhoto=true;
+  btn.disabled=true;btn.textContent="Saving…";
+  mrWithAuth(body).then(function(){
+    MR.priv[id]=body.priv;closeModal();
+    if(body.removePhoto){var p=MR.profiles[id];if(p){delete p.photo;delete p.photoTs;}}
+    return mrPull().then(function(){mrRefreshViews();toast("Saved");});
+  }).catch(function(e){btn.disabled=false;btn.textContent="Save changes";err(mrErr(e));});
+}
+
+/* ---- submit a race result ---- */
+function mrToday(){var d=new Date();return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());}
+function mrEvents(){var e={};RES.forEach(function(x){if(x.event)e[x.event]=1;});return Object.keys(e).sort();}
+function mrSubmitForm(id,prefill){
+  var ids=window.__cpbNames().filter(function(x){return byId[x.id];});if(!ids.length){toast("No approved rider on this account yet");return;}
+  id=id&&isOwnRider(id)&&byId[id]?id:ids[0].id;var r=byId[id],p=prefill||{},y=LEAGUE_YEAR,years=[["","Choose…"]];
+  for(var k=y-2;k>=y-12;k--)years.push([k,String(k)]);years.push(["open","Open / mixed ages"]);
+  mrProof=null;
+  modal('<h2 class="mh">Submit a race result</h2>'
+   +'<p class="note" style="margin:0">1. Fill in the result · 2. Attach proof · 3. The organiser checks it, then points are added.</p>'+mrDraftNote()
+   +mrSel("Rider","ms_rid",ids.map(function(x){return[x.id,x.nick+" ("+x.id+")"];}),id)
+   +fld("Event name","ms_event",p.event||"",'list="ms_evl" maxlength="120" placeholder="As printed on the poster"')+'<datalist id="ms_evl">'+mrEvents().map(function(e){return'<option value="'+esc(e)+'">';}).join("")+'</datalist>'
+   +fld("Race date","ms_date",p.date||"",'type="date" min="'+y+'-01-01" max="'+mrToday()+'"')
+   +fld("Country","ms_country",p.country||"Malaysia",'maxlength="40"')
+   +fld("Category (as on the result sheet)","ms_cat",p.cat||"",'maxlength="60" placeholder="e.g. 3 Tahun Boys"')
+   +mrSel("Category year of birth","ms_grp",years,p.open?"open":(p.grp||r.born||""))
+   +mrSel("Half of year","ms_half",[[0,"Whole year"],[1,"Jan–Jun"],[2,"Jul–Dec"]],p.half||0)
+   +mrSel("Level","ms_lvl",[["std","Expert / standard"],["novice","Novice"]],p.lvl||"std")
+   +mrSel("Result","ms_finish",[["","Placed (enter position below)"],["Finished, no placing","Finished, no placing"],["DNF","Did not finish"]],p.finish||"")
+   +fld("Finishing position","ms_place",p.place||"",'inputmode="numeric" maxlength="3" placeholder="e.g. 2"')
+   +'<label class="fl"><span>Proof photo (result sheet, certificate or podium board) *</span><input type="file" id="ms_pf" accept="image/*"></label><div id="ms_prev" class="pp-prev"></div>'
+   +fld("Link to official results (optional)","ms_link",p.link||"",'inputmode="url" maxlength="200" placeholder="https://"')
+   +fld("Note to organiser (optional)","ms_note",p.note||"",'maxlength="200"')
+   +'<label style="display:flex;gap:8px;margin-top:12px;font-size:13px"><input type="checkbox" id="ms_ok"> <span>I confirm this is my child’s real result. False entries may be removed.</span></label>'
+   +'<div class="card" style="margin:12px 0 0"><div class="note">Points if approved</div><b id="ms_pts" style="font-size:24px">–</b><div class="note" id="ms_why"></div></div>'
+   +'<p class="note" id="ms_err" style="color:#ff8a80;min-height:18px"></p>'
+   +'<div class="brow"><button type="button" class="btn s" data-act="close">Cancel</button><button type="button" class="btn" data-primary data-act="ms-send">Send for approval</button></div>');
+  mrPreview();
+}
+function mrReadForm(){
+  var v=function(i){return $(i).value.trim().replace(/\s+/g," ");};
+  var country=v("ms_country")||"Malaysia",ovs=normKey(country)!=="malaysia",g=v("ms_grp"),finish=v("ms_finish");
+  return{rid:v("ms_rid"),event:v("ms_event"),date:v("ms_date"),country:country,ovs:ovs,cat:v("ms_cat"),open:g==="open",grp:g==="open"?"":g,half:g==="open"?0:Number(v("ms_half")),lvl:v("ms_lvl"),finish:finish,place:finish?"":v("ms_place"),link:v("ms_link"),note:v("ms_note")};
+}
+function mrPreview(){
+  if(!$("ms_pts"))return;
+  $("ms_place").closest(".fl").style.display=$("ms_finish").value?"none":"";
+  var s=mrReadForm(),x=mrAsResult(Object.assign({sid:"preview"},s)),r=byId[s.rid],why=[];
+  if(x.open&&r&&r.born)x.grp=null;
+  var base=pts(x.place,x.lvl);
+  why.push(x.place?ord(x.place)+" "+(x.lvl==="novice"?"(novice)":"(expert)")+": "+base:"No placing: 0");
+  if(x.ovs)why.push("overseas: +"+BONUS);
+  if(offYear(x))why.push("outside your rider’s birth year: −"+PENALTY);
+  $("ms_pts").textContent="+"+score(x);$("ms_why").textContent=why.join(" · ");
+}
+function mrSend(btn){
+  var s=mrReadForm(),err=function(m){$("ms_err").textContent=m;};
+  if(!isOwnRider(s.rid))return err("You can only submit for your own rider.");
+  if(s.event.length<4)return err("Enter the event name.");
+  if(!s.date||s.date<LEAGUE_YEAR+"-01-01"||s.date>mrToday()||s.date>LEAGUE_YEAR+"-12-31")return err("Enter a race date in the "+LEAGUE_YEAR+" season, not in the future.");
+  if(!s.cat)return err("Enter the category.");
+  if(!s.open&&!s.grp)return err("Choose the category’s year of birth.");
+  if(!s.finish&&!(/^\d{1,3}$/.test(s.place)&&+s.place>0))return err("Enter the finishing position.");
+  if(s.link&&!/^https:\/\//.test(s.link))return err("The link must start with https://");
+  if(!mrProof)return err("Attach a proof photo.");
+  if(!$("ms_ok").checked)return err("Please tick the confirmation box.");
+  var k=mrKey(s);
+  if(RES.some(function(x){return mrKey(x)===k;}))return err("This race and category is already in the league for this rider.");
+  if(MR.mine.some(function(x){return x.status!=="rejected"&&mrKey(x)===k;}))return err("You have already sent this result.");
+  btn.disabled=true;btn.textContent="Sending…";
+  mrWithAuth({action:"submit",sub:s,proof:mrProof}).then(function(){return mrMine();}).then(function(){mrList();toast("Sent for approval");})
+    .catch(function(e){btn.disabled=false;btn.textContent="Send for approval";err(mrErr(e));});
+}
+function mrChip(st){var c={pending:["#ffd23f","Waiting"],approved:["#8fe388","Approved"],rejected:["#ff8a80","Not approved"]}[st]||["#aaa",st];return'<b style="color:'+c[0]+';font-size:12px">'+c[1]+'</b>';}
+function mrSummary(s){var x=mrAsResult(s),n=byId[s.rid];return'<div style="min-width:0"><b>'+esc(s.event)+'</b><div class="note">'+esc(n?n.nick:s.rid)+' · '+esc(fmtDate(s.date))+' · '+esc(s.cat)+' · '+(x.place?ord(x.place):esc(s.finish))+' · '+(x.lvl==="novice"?"novice":"expert")+(x.ovs?' · 🌏 '+esc(s.country):'')+' · +'+score(x)+' pts</div></div>';}
+function mrList(){
+  var l=MR.mine.slice().sort(function(a,b){return b.sentAt-a.sentAt;});
+  modal('<h2 class="mh">My submissions</h2>'+mrDraftNote()
+   +(l.length?l.map(function(s){return'<div class="card" style="margin-top:10px">'+mrSummary(s)+'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">'+mrChip(s.status)+(s.status==="pending"?'<button type="button" class="ebtn" data-act="ms-withdraw" data-sid="'+esc(s.sid)+'">Withdraw</button>':s.status==="rejected"?'<button type="button" class="ebtn" data-act="ms-again" data-sid="'+esc(s.sid)+'">Fix &amp; send again</button>':'')+'</div>'+(s.status==="rejected"&&s.reason?'<div class="note">Reason: '+esc(s.reason)+'</div>':'')+'</div>';}).join(""):'<p class="note">Nothing sent yet.</p>')
+   +'<div class="brow"><button type="button" class="btn s" data-act="close">Close</button><button type="button" class="btn" data-act="ms-open">+ Submit a result</button></div>');
+}
+
+/* ---- admin review queue ---- */
+function mrQueueLoad(){
+  MR.qLoaded=true;
+  return mrWithAuth({action:"adminList"},true).then(function(j){MR.queue=j.subs||[];if(j.priv)MR.priv=j.priv;MR.qErr="";}).catch(function(e){MR.qErr=mrErr(e);}).then(function(){if(!document.querySelector("#modal.on"))render();});
+}
+function mrQueueHtml(){
+  var p=MR.queue.filter(function(x){return x.status==="pending";}).sort(function(a,b){return a.sentAt-b.sentAt;}),a=MR.queue.filter(function(x){return x.status==="approved";}).sort(function(x,y){return y.sentAt-x.sentAt;});
+  var h='<h3>Race result submissions</h3><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>'+p.length+' waiting</b><button type="button" class="ebtn" data-act="mq-refresh">Refresh</button></div>'+(MR.qErr?'<p class="note" style="color:#ff8a80">'+esc(MR.qErr)+'</p>':'');
+  h+=p.map(function(s){return'<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">'+mrSummary(s)+(s.note?'<div class="note">Note: '+esc(s.note)+'</div>':'')+(/^https:\/\//.test(s.link||"")?'<div class="note"><a href="'+esc(s.link)+'" target="_blank" rel="noopener noreferrer">Official results link</a></div>':'')
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><button type="button" class="ebtn" data-act="mq-proof" data-sid="'+esc(s.sid)+'">View proof</button>'+(s.finish?'':'<label class="note">Place <input id="mq_pl_'+esc(s.sid)+'" value="'+esc(s.place)+'" inputmode="numeric" maxlength="3" style="width:52px;font:inherit;padding:5px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></label>')
+    +'<button type="button" class="ebtn" style="background:var(--lime);color:var(--lime-ink)" data-act="mq-ok" data-sid="'+esc(s.sid)+'">Approve</button><button type="button" class="ebtn" data-act="mq-no" data-sid="'+esc(s.sid)+'">Reject</button></div></div>';}).join("");
+  if(a.length)h+='<details style="margin-top:12px"><summary class="note" style="font-weight:700">Approved ('+a.length+')</summary>'+a.map(function(s){return'<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">'+mrSummary(s)+'<button type="button" class="ebtn" style="margin:6px 0 0" data-act="mq-undo" data-sid="'+esc(s.sid)+'">Remove points</button></div>';}).join("")+'</details>';
+  return h+'</div>';
+}
+function mrReview(sid,decision,extra){
+  mrWithAuth(Object.assign({action:"adminReview",sid:sid,decision:decision},extra||{}),true).then(function(){return mrPull();}).then(function(){return mrQueueLoad();}).then(function(){mrRefreshViews();toast(decision==="approved"?"Approved, points added":"Updated");}).catch(function(e){toast(mrErr(e));});
+}
+var mrViewAdmin0=viewAdmin;
+viewAdmin=function(){if(!mrOn())return mrViewAdmin0();if(!MR.qLoaded)setTimeout(mrQueueLoad,0);return mrQueueHtml()+mrViewAdmin0();};
+
+/* approved submissions are managed from the queue, not the result editor */
+var mrResItem0=resItem;
+resItem=function(x,sr){var h=mrResItem0(x,sr);return x.sub?h.replace(/<button type="button" class="ebtn" data-act="edit-res"[^>]*>Edit<\/button>/,""):h;};
+
+var mrViewProfile0=viewProfile;
+viewProfile=function(id){
+  var h=mrViewProfile0(id);
+  if(mrOn()&&COACH&&COACH_PW&&!MR.qLoaded)setTimeout(mrQueueLoad,0);
+  var c=ADMIN&&MR.priv[id];
+  if(c&&(c.pname||c.phone))h=h.replace('<div class="kv k5">','<div class="card"><b>Parent contact</b><div class="note">'+esc(c.pname||"–")+' · '+esc(c.phone||"–")+'</div></div><div class="kv k5">');
+  if(ADMIN||!mrOn()||!isOwnRider(id))return h;
+  return h.replace('<button class="back" id="back" type="button">‹ Back</button>','<div class="admrow"><button class="back" id="back" type="button">‹ Back</button><span><button type="button" class="ebtn" data-act="mr-edit" data-id="'+esc(id)+'">Edit my rider</button><button type="button" class="ebtn" data-act="ms-open" data-id="'+esc(id)+'">+ Submit result</button></span></div>');
+};
+var mrDetails0=detailsHtml;
+detailsHtml=function(id){
+  var m=MR.priv[id]&&MR.priv[id].measure;if(!m||!DETAILS)return mrDetails0(id);
+  var keep=DETAILS[id];DETAILS[id]=Object.assign({},keep||{},m);var h=mrDetails0(id);
+  if(keep===undefined)delete DETAILS[id];else DETAILS[id]=keep;return h;
+};
+
+/* opened from the account box */
+window.__cpbMR={
+  on:mrOn,
+  open:function(what,id){
+    var go=function(){if(what==="edit")mrEditForm(id);else if(what==="submit")mrSubmitForm(id);else mrMine().then(mrList);};
+    var h="#app/"+(id?"rider/"+encodeURIComponent(id):"board");
+    if(location.hash!==h){location.hash=h;setTimeout(go,80);}else go();
+  }
+};
+
+document.addEventListener("click",function(e){
+  var a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;var act=a.dataset.act,sid=a.dataset.sid;
+  if(act==="mr-edit")mrEditForm(a.dataset.id);
+  else if(act==="mr-save")mrSave(a);
+  else if(act==="mr-nophoto"){mrPhoto=null;mrNoPhoto=true;$("mr_pp").innerHTML=sil();toast("Press Save changes to confirm");}
+  else if(act==="ms-open")mrSubmitForm(a.dataset.id);
+  else if(act==="ms-send")mrSend(a);
+  else if(act==="ms-withdraw"){if(confirm("Withdraw this submission?"))mrWithAuth({action:"withdraw",sid:sid}).then(mrMine).then(mrList).catch(function(x){toast(mrErr(x));});}
+  else if(act==="ms-again"){var s=MR.mine.filter(function(x){return x.sid===sid;})[0];if(s)mrSubmitForm(s.rid,s);}
+  else if(!ADMIN)return;
+  else if(act==="mq-refresh")mrQueueLoad();
+  else if(act==="mq-proof"){mrWithAuth({action:"proof",sid:sid},true).then(function(j){modal('<h2 class="mh">Proof</h2><img src="'+esc(j.data)+'" alt="Proof photo" style="width:100%;border-radius:12px"><button type="button" class="btn s" data-act="close" style="margin-top:10px">Close</button>');}).catch(function(x){toast(mrErr(x));});}
+  else if(act==="mq-ok"){var i=$("mq_pl_"+sid),extra={};if(i){if(!(/^\d{1,3}$/.test(i.value)&&+i.value>0)){toast("Enter a valid place");return;}extra.place=i.value;}mrReview(sid,"approved",extra);}
+  else if(act==="mq-no"){var why=prompt("Reason (the parent will see this)","Proof does not show the result");if(why!==null)mrReview(sid,"rejected",{reason:why});}
+  else if(act==="mq-undo"){if(confirm("Remove these points from the league?"))mrReview(sid,"rejected",{reason:"Approval removed by the organiser"});}
+});
+/* keep a shared profile in step when the admin edits the same rider (runs before the normal save) */
+document.addEventListener("click",function(e){
+  var a=e.target.closest&&e.target.closest('[data-act="save-rider"]');if(!a||!ADMIN)return;
+  var id=a.dataset.id,p=id&&MR.profiles[id];if(!p||!$("f_nick").value.trim())return;
+  var born=$("f_born").value.trim();if(born&&!(+born>=2000&&+born<=2035))return;
+  var v=function(i){return $(i).value.trim();},rec={nick:v("f_nick"),name:v("f_name")||v("f_nick"),bib:v("f_bib"),born:born,bm:v("f_bm"),g:v("f_g")};
+  Object.assign(p,rec);
+  var body={action:"saveProfile",rid:id,rec:rec};if(editPic!==undefined){body.removePhoto=true;delete p.photo;delete p.photoTs;}
+  mrWithAuth(body,true).catch(function(x){toast(mrErr(x));});
+},true);
+document.addEventListener("input",function(e){if(e.target.id&&e.target.id.indexOf("ms_")===0)mrPreview();});
+document.addEventListener("change",function(e){
+  var t=e.target;if(!t.id)return;
+  if(t.id.indexOf("ms_")===0&&t.id!=="ms_pf"){if(t.id==="ms_rid"){var r=byId[t.value];$("ms_grp").value=(r&&r.born)||"";}mrPreview();}
+  if(!t.files||!t.files[0])return;
+  if(t.id==="mr_pf")blobToPic(t.files[0]).then(function(u){mrPhoto=u;mrNoPhoto=false;$("mr_pp").innerHTML='<img src="'+u+'" alt="">';}).catch(function(){toast("Could not read that image");});
+  if(t.id==="ms_pf"){mrProof=null;mkPhoto(t.files[0],1200).then(function(u){mrProof=u;$("ms_prev").innerHTML='<img src="'+u+'" alt="Proof preview">';}).catch(function(){toast("Could not read that image");});}
+});
+
+(function(){var c=mrLive()?mrRead(MR_CACHE):mrPublicOf(mrStore());if(c)mrTake(c);syncData();})();
+mrPull();
+setInterval(function(){if(!document.hidden&&mrLive()){mrPull();if(MR.who)mrMine();}},60000);
+
 renderHeaderStats();render();
 
 /* ---- CorePushBike team song: auto-plays (looping) only on the CorePushBike team page; floating play/pause ---- */
@@ -2443,9 +2751,16 @@ function setState(u,st,extra){
   var a=root.querySelector(".auth");
   if(a)a.innerHTML=u?'<a href="#app/board" class="sbtn fill">Open league</a><a href="#" data-out class="sbtn ghost">Log out</a>':'<a href="#login" class="sbtn ghost">Log in</a><a href="#signup" class="sbtn fill">Sign up</a>';
   if(!chip){chip=document.createElement("button");chip.id="acctChip";chip.type="button";chip.addEventListener("click",openAcct);document.body.appendChild(chip);}
-  var U=window.__cpbUser;chip.hidden=!U;chip.textContent=U?((U.riderId||U.name||U.email||"Account")+" · Account"):"";
+  paintChip();try{if(window.__cpbMRUser)window.__cpbMRUser();}catch(_){}
   if(window.__cpbRefresh)window.__cpbRefresh();
 }
+function riderNames(){var l=window.__cpbNames?window.__cpbNames():[];return l.map(function(x){return x.nick;});}
+function paintChip(){
+  if(!chip)return;var U=window.__cpbUser;chip.hidden=!U;if(!U){chip.textContent="";return;}
+  var n=riderNames(),label=n.length?n[0]+(n.length>1?" +"+(n.length-1):""):(U.name||U.riderId||U.email||"Account");
+  chip.textContent=label+" · Account";
+}
+window.__cpbChip=paintChip;
 function evaluate(u){
   if(!u){CU=null;setState(null,"guest");return Promise.resolve();}
   CU=u;
@@ -2464,6 +2779,7 @@ function evaluate(u){
     }).catch(function(){setState(u,"error");});
   });
 }
+window.__cpbToken=function(){return CU&&CU.getIdToken?CU.getIdToken():Promise.reject(new Error("Please log in again"));};
 window.__cpbRecheck=function(){if(CU)evaluate(CU);};
 document.addEventListener("visibilitychange",function(){if(!document.hidden&&CU&&window.__cpbUser&&window.__cpbUser.state!=="member"&&!isRider(CU))evaluate(CU);});
 function doOut(e){if(e)e.preventDefault();closeAcct();fb().then(function(f){return f.A.signOut(f.auth);}).then(function(){location.hash="#welcome";});}
@@ -2472,7 +2788,13 @@ function openAcct(){
   closeAcct();var U=window.__cpbUser;if(!U)return;
   var d=document.createElement("div");d.className="adlg";d.id="acctDlg";
   var team=U.team?(TEAMS[U.team]||U.team):"";
-  d.innerHTML='<div class="box"><h2>'+e2((U.riders&&U.riders.length>1?U.riders.map(function(x){return x.riderId;}).join(" · "):U.riderId)||U.name||"My account")+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(team?' · '+e2(team):'')+'</p>'
+  var mine=(U.state==="member"&&window.__cpbNames)?window.__cpbNames():[];
+  if(!team&&mine.length===1){var tm=TEAMS[mine[0].id.replace(/\d+$/,"")];team=tm||"";}
+  var title=mine.length?mine.map(function(x){return x.nick;}).join(" · "):(U.name||U.riderId||"My account");
+  var ids=mine.map(function(x){return x.id;}).join(" · ");
+  d.innerHTML='<div class="box"><h2>'+e2(title)+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(ids?' · '+e2(ids):'')+(team?' · '+e2(team):'')+'</p>'
+   +(window.__cpbMR&&window.__cpbMR.on()?mine.map(function(x){return'<button type="button" class="p" data-mr="edit" data-id="'+e2(x.id)+'">Edit '+e2(x.nick)+'\u2019s profile</button>';}).join("")
+   +(mine.length?'<button type="button" data-mr="submit" data-id="'+e2(mine[0].id)+'">Submit race result</button><button type="button" data-mr="list">My submissions</button><hr>':''):'')
    +'<form id="pwf"><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password <small>(min 6)</small><input type="password" name="n1" autocomplete="new-password" minlength="6" required></label><label>Confirm new password<input type="password" name="n2" autocomplete="new-password" required></label><div class="msg" id="pwm"></div><button class="p" type="submit">Change password</button></form>'
    +((!isRider({email:U.email})&&(U.state==="member"||U.state==="pending"))?'<hr><button type="button" id="akid0">+ Add another rider (brother / sister)</button><form id="akf" hidden><label>Rider name<input name="rname" placeholder="Full name as on race entry" required></label><label>Nickname<input name="nick" placeholder="e.g. Speedy"></label><label>Team<select name="team" required>'+TEAM_OPTS+'</select></label><label>Date of birth<input name="dob" type="date" required></label><label>Bib no.<input name="bib" inputmode="numeric" placeholder="e.g. 27"></label><div class="msg" id="akm"></div><button class="p" type="submit">Submit rider for approval</button></form>':'')
    +'<button type="button" id="aout">Log out</button><button type="button" id="aclose">Close</button></div>';
@@ -2488,6 +2810,7 @@ function openAcct(){
        .catch(function(er){km.textContent=/unknown|bad/i.test(er&&er.message||"")?"The server needs the latest update. Please tell the organiser.":((er&&er.message)||"Could not add rider");})
        .then(function(){b.disabled=false;b.textContent="Submit rider for approval";});});}
   d.addEventListener("click",function(e){if(e.target===d)closeAcct();});
+  [].forEach.call(d.querySelectorAll("[data-mr]"),function(b){b.onclick=function(){closeAcct();if(window.__cpbMR)window.__cpbMR.open(b.dataset.mr,b.dataset.id);};});
   d.querySelector("#aclose").onclick=closeAcct;d.querySelector("#aout").onclick=doOut;
   var f=d.querySelector("#pwf"),m=d.querySelector("#pwm");
   f.addEventListener("submit",function(e){e.preventDefault();m.className="msg";m.textContent="";
@@ -2556,8 +2879,8 @@ function mkTiles(list){
 window.__cpbMarket=mkTiles;
 function live(){try{window.__cpbOT&&window.__cpbOT();}catch(_){}try{mkTiles(window.__cpb&&window.__cpb.market?window.__cpb.market():[]);}catch(_){}
   try{var D=window.__cpb&&window.__cpb.D;if(!D)return;var ev={};
-    D.results.forEach(function(x){ev[x.event+"|"+(x.date||"")]=1;});
-    var v={riders:D.riders.length+(window.__cpbPending||0),results:D.results.length,events:Object.keys(ev).length};
+    var RS=window.__cpbResults?window.__cpbResults():D.results;RS.forEach(function(x){ev[x.event+"|"+(x.date||"")]=1;});
+    var v={riders:D.riders.length+(window.__cpbPending||0),results:RS.length,events:Object.keys(ev).length};
     Object.keys(v).forEach(function(k){var b=root.querySelector('[data-k="'+k+'"]');if(b)b.textContent=v[k];});
   }catch(_){}
 }
