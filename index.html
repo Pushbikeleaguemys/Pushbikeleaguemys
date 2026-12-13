@@ -253,7 +253,11 @@ details.lg[open]>summary{border-radius:14px 14px 0 0}
 .adlg .msg{font-size:13px;min-height:18px;margin-top:8px;color:#ff8a80}.adlg .msg.ok{color:#8fe388}
 .lockcard button{display:block;width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:12px;margin-top:8px;background:var(--chip);color:var(--ink);cursor:pointer}
 .lockcard button.p{background:#ffd23f;color:#111}
-#acctChip{position:fixed;right:10px;bottom:78px;z-index:30;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font:600 12px/1 inherit;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#acctChip{position:fixed;right:10px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:30;display:flex;flex-direction:column;align-items:center;gap:0;background:none;border:0;padding:0;color:var(--ink);font:600 12px/1.2 inherit;cursor:pointer}
+#acctChip[hidden]{display:none}
+#acctChip .acav{width:52px;height:52px;border-radius:50%;overflow:hidden;background:var(--chip);border:2px solid var(--lime);display:grid;place-items:center;font-size:16px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.3);position:relative;z-index:1}
+#acctChip .acav img{width:100%;height:100%;object-fit:cover;object-position:top}
+#acctChip .acnm{margin-top:-6px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:9px 12px 6px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 body.mode-welcome #acctChip{display:none}
 .lockwrap{position:relative;min-height:420px}
 .lockblur{filter:blur(7px) saturate(.8);opacity:.55;pointer-events:none;user-select:none;max-height:640px;overflow:hidden}
@@ -268,7 +272,7 @@ header .wrap{position:relative}
 .homelink{position:absolute;left:0;top:-2px;text-decoration:none}
 
 /* ---- CorePushBike team song player ---- */
-#cpbMusic{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;display:none;align-items:center;gap:6px;border-radius:999px;padding:0 8px 0 6px;height:46px;background:var(--hero);color:var(--hero-ink);font-size:12px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+#cpbMusic{position:fixed;left:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;display:none;align-items:center;gap:6px;border-radius:999px;padding:0 8px 0 6px;height:46px;background:var(--hero);color:var(--hero-ink);font-size:12px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35)}
 #cpbMusic button{border:0;background:none;color:inherit;font:inherit;display:flex;align-items:center;gap:8px;cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent}
 #cpbMusic .rs{width:34px;height:34px;border-radius:50%;justify-content:center;background:rgba(255,255,255,.14)}
 #cpbMusic.show{display:flex}
@@ -2108,7 +2112,7 @@ window.__cpbMRUser=function(){var k=myRiderIds().join(",");if(k===MR.who)return;
 
 /* ---- names shown on the account button ---- */
 window.__cpbNames=function(){
-  var seen={};return myRiderIds().filter(function(i){if(seen[i])return false;seen[i]=1;return true;}).map(function(i){var r=byId[i];return{id:i,nick:r?(r.nick||r.name):i};});
+  var seen={};return myRiderIds().filter(function(i){if(seen[i])return false;seen[i]=1;return true;}).map(function(i){var r=byId[i];return{id:i,nick:r?(r.nick||r.name):i,pic:r?picOf(r):""};});
 };
 
 /* ---- edit my rider ---- */
@@ -2380,7 +2384,7 @@ function cpbSync(){
   cpbWasIn=inT;
 }
 var cpbRender=render;
-render=function(){var r=cpbRender.apply(this,arguments);try{cpbSync();}catch(_){}return r;};
+render=function(){var r=cpbRender.apply(this,arguments);try{cpbSync();}catch(_){}try{if(window.__cpbChip)window.__cpbChip();}catch(_){}return r;};
 window.addEventListener("hashchange",function(){setTimeout(function(){try{cpbSync();}catch(_){}},0);});
 document.addEventListener("visibilitychange",function(){if(document.hidden&&cpbAudio)cpbAudio.pause();else if(!document.hidden&&cpbInTeam()&&!cpbUserPaused&&cpbAudio&&cpbAudio.paused)cpbTryPlay();});
 cpbSync();
@@ -2756,9 +2760,14 @@ function setState(u,st,extra){
 }
 function riderNames(){var l=window.__cpbNames?window.__cpbNames():[];return l.map(function(x){return x.nick;});}
 function paintChip(){
-  if(!chip)return;var U=window.__cpbUser;chip.hidden=!U;if(!U){chip.textContent="";return;}
-  var n=riderNames(),label=n.length?n[0]+(n.length>1?" +"+(n.length-1):""):(U.name||U.riderId||U.email||"Account");
-  chip.textContent=label+" · Account";
+  if(!chip)return;var U=window.__cpbUser;chip.hidden=!U;if(!U){chip.textContent="";chip._sig="";return;}
+  var l=window.__cpbNames?window.__cpbNames():[];
+  var label=l.length?l[0].nick+(l.length>1?" +"+(l.length-1):""):(U.name||U.riderId||U.email||"Account"),pic=l.length?l[0].pic:"";
+  var sig=label+"|"+pic;if(chip._sig===sig)return;chip._sig=sig;
+  var av=document.createElement("span"),nm=document.createElement("span");av.className="acav";nm.className="acnm";nm.textContent=label;
+  var ini=String(label).trim().split(/\s+/).slice(0,2).map(function(w){return w.charAt(0);}).join("").toUpperCase();
+  if(pic){var im=document.createElement("img");im.alt="";im.referrerPolicy="no-referrer";im.onerror=function(){av.textContent=ini;};im.src=pic;av.appendChild(im);}else av.textContent=ini;
+  chip.textContent="";chip.appendChild(av);chip.appendChild(nm);chip.setAttribute("aria-label",label+", open my account");
 }
 window.__cpbChip=paintChip;
 function evaluate(u){
