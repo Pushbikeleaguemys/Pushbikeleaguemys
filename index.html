@@ -1276,19 +1276,22 @@ document.addEventListener("click",function(e){
     var rid=a.dataset.id,r=byId[rid];if(!r)return;var n=RES.filter(function(x){return x.rid===rid;}).length;
     if(!confirm("Delete "+(r.nick||r.id)+" ("+rid+") and their "+n+" race result(s)? This erases the whole record and cannot be undone."))return;
     if(r.fromReg){
-      /* an approved sign-up lives in the registrations sheet: delete it there too, or the roster refresh brings it back */
-      if(!ADMIN_PW||!regApiOk()){toast("Log out and log in again as admin, then delete "+(r.nick||rid));return;}
-      var rrow=REG.rows.filter(function(y){return String(y.rid||"").toUpperCase()===rid;})[0];
-      if(!rrow){if(!REG.loaded){regLoad();toast("Loading sign-ups, tap Delete again in a moment");}else toast("Sign-up record for "+rid+" not found. Tap Refresh on New registrations");return;}
-      if(REG.busy[rrow.uid])return;
-      REG.busy[rrow.uid]=1;regPaint();
-      regCall("admindelete",{uid:rrow.uid}).then(function(j){
-        REG.rows=REG.rows.filter(function(y){return y.uid!==rrow.uid;});REG.seen=regPending();
-        D.riders=D.riders.filter(function(y){return y.id!==rid;});D.results=D.results.filter(function(x){return x.rid!==rid;});
-        RIDERS=RIDERS.filter(function(y){return y.id!==rid;});delete byId[rid];
-        save();openRider=null;toast(j.login==="removed"?"Rider and email login deleted":"Rider deleted");
-      }).catch(function(er){toast("Could not delete: "+er.message);})
-        .then(function(){delete REG.busy[rrow.uid];regPaint();rerender();});
+      /* an approved sign-up lives in the registrations sheet: delete it there too, or the roster refresh brings it back.
+         heroAuth() asks for the admin password if the page was reloaded, so no log out / log in is needed. */
+      if(!regApiOk()){toast("The sign-up backend is not connected");return;}
+      heroAuth().then(function(){return REG.loaded?null:regLoad();}).then(function(){
+        if(REG.err)throw new Error(REG.err==="login"?"The sign-up server refused the admin password":"Could not load the sign-ups");
+        var rrow=REG.rows.filter(function(y){return String(y.rid||"").toUpperCase()===rid;})[0];
+        if(!rrow)throw new Error("No sign-up record found for "+rid+". Tap Refresh under New registrations and try again");
+        if(REG.busy[rrow.uid])return;
+        REG.busy[rrow.uid]=1;regPaint();
+        return regCall("admindelete",{uid:rrow.uid}).then(function(j){
+          REG.rows=REG.rows.filter(function(y){return y.uid!==rrow.uid;});REG.seen=regPending();
+          D.riders=D.riders.filter(function(y){return y.id!==rid;});D.results=D.results.filter(function(x){return x.rid!==rid;});
+          RIDERS=RIDERS.filter(function(y){return y.id!==rid;});delete byId[rid];
+          save();openRider=null;toast(j.login==="removed"?"Rider and email login deleted":"Rider deleted");
+        }).then(function(){delete REG.busy[rrow.uid];regPaint();rerender();},function(er){delete REG.busy[rrow.uid];regPaint();throw er;});
+      }).catch(function(er){toast("Could not delete: "+(er&&er.message||er));});
       return;
     }
     D.riders=D.riders.filter(function(y){return y.id!==rid;});D.results=D.results.filter(function(x){return x.rid!==rid;});
