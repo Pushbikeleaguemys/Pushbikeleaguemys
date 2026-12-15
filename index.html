@@ -19,7 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://pushbikeleaguemys.pages.dev/og-image.jpg">
-<link rel="icon" type="image/png" href="logo.png">
+<link rel="icon" type="image/png" href="plm-logo.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="twitter:title" content="Pushbike League Malaysia">
 <style>
@@ -33,7 +33,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 header{background:var(--hero);color:var(--hero-ink);padding:14px 16px 16px}
 .wrap{max-width:720px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px}
-.mark{width:42px;height:42px;border-radius:12px;background:var(--lime);display:grid;place-items:center;flex:none}
+.mark{width:42px;height:42px;border-radius:12px;background:#000;overflow:hidden;display:grid;place-items:center;flex:none}
 .brand h1{margin:0;font-size:19px;letter-spacing:.3px}.brand h1 span{color:var(--lime)}
 .brand p{margin:2px 0 0;font-size:12px;opacity:.7}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
@@ -356,8 +356,8 @@ header .wrap{position:relative}
 <div id="welcomeHost" hidden></div>
 <div id="appRoot" hidden>
 <header><div class="wrap"><a class="abtn homelink" href="#welcome">← Welcome</a><div class="adminbar" id="adminbar"></div>
-  <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#1a2300" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></div>
-  <div><h1 id="hdrT">CORE<span>PUSHBIKE</span> LEAGUE</h1><p id="hdrS">2026 season · finishing points + overseas bonus</p></div></div>
+  <div class="brand"><div class="mark"><img src="plm-logo.png" alt="PLM" width="42" height="42" style="width:100%;height:100%;display:block;object-fit:cover"></div>
+  <div><h1 id="hdrT">PUSHBIKE LEAGUE <span>MALAYSIA</span></h1><p id="hdrS">2026 season · finishing points + overseas bonus</p></div></div>
   <div class="stats" id="stats"></div>
 </div></header>
 <main id="view"></main>
@@ -782,7 +782,7 @@ function render(){
   if(isGuest()&&(openRider||!openTab(tab)))h=lockedView(h);
   v.innerHTML=h;
   var mk=(!openRider&&tab==="market"),hT=$("hdrT"),hS=$("hdrS"),hst=$("stats");
-  if(hT)hT.innerHTML=mk?'PUSHBIKE <span>MARKETPLACE</span>':(!openRider&&(tab==="board"||tab==="team"))?'PUSHBIKE LEAGUE <span>MALAYSIA</span>':'CORE<span>PUSHBIKE</span> LEAGUE';
+  if(hT)hT.innerHTML=mk?'PUSHBIKE <span>MARKETPLACE</span>':(!openRider&&(tab==="board"||tab==="team"))?'PUSHBIKE LEAGUE <span>MALAYSIA</span>':'PUSHBIKE LEAGUE <span>MALAYSIA</span>';
   var mark=document.querySelector("#appRoot header .mark svg"),rider=!openRider&&tab==="coach"&&COACH;
   if(mark){
     if(!mark._trophy)mark._trophy=mark.innerHTML;
@@ -807,7 +807,7 @@ document.addEventListener("click",function(e){
 });
 async function copyBoard(){
   var l=standings(grp).filter(function(s){return s.races>0;}),m=["🥇","🥈","🥉"];
-  var t="*COREPUSHBIKE LEAGUE "+SEASON+"*\n"+(grp==null?"Overall pole position":gLabel(grp))+"\n\n"+l.map(function(s){return(m[s.rank-1]||s.rank+".")+" "+s.r.nick+" – "+s.pts+" pts ("+s.races+" races)";}).join("\n");
+  var t="*PUSHBIKE LEAGUE MALAYSIA "+SEASON+"*\n"+(grp==null?"Overall pole position":gLabel(grp))+"\n\n"+l.map(function(s){return(m[s.rank-1]||s.rank+".")+" "+s.r.nick+" – "+s.pts+" pts ("+s.races+" races)";}).join("\n");
   try{await navigator.clipboard.writeText(t);toast("Copied – paste into WhatsApp");return;}catch(e){}
   var ta=document.createElement("textarea");ta.value=t;ta.style.cssText="position:fixed;opacity:0;top:0";document.body.appendChild(ta);ta.focus();ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(_){}ta.remove();
   toast(ok?"Copied – paste into WhatsApp":"Copy blocked here");
@@ -1956,7 +1956,7 @@ viewProfile=function(id){
   if(!r)return h;
   h=h.replace('class="pav zoom" data-act="pic-zoom"','class="pav zoom canup" data-act="pic-zoom"');
   h=h.replace('<div class="pav lockd">','<div class="pav lockd zoom canup" data-act="dp-open" data-id="'+esc(id)+'" role="button" aria-label="Add photo">');
-  if(!ADMIN||!pReady())return h;
+  return h;   /* the parent photo PIN card is gone: no more PIN lock */
   var card='<div class="card" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><div><b>Parent photo PIN</b><div class="note" style="margin:2px 0 0">Lets this rider’s parent change the photo</div></div><button type="button" class="btn s" style="width:auto;padding:10px 14px" data-act="dp-pin" data-id="'+esc(id)+'">Create PIN</button></div>';
   return h.replace('<div class="kv k5">',card+'<div class="kv k5">');
 };
@@ -1966,10 +1966,9 @@ function dpOpen(id){
     modal('<h2 class="mh">Update photo – '+esc(r.nick)+'</h2><p class="note" style="margin:0 2px 12px">Photo upload is not switched on yet. Please ask the club admin.</p><button type="button" class="btn s" data-act="close">Close</button>');
     return;
   }
-  var needPin=pReady()&&!(ADMIN&&ADMIN_PW);
+  var needPin=false;   /* no parent PIN any more: anyone can update a rider photo */
   modal('<h2 class="mh">Update photo – '+esc(r.nick)+'</h2>'
     +(needPin?'<label class="fl"><span>Parent PIN</span><input id="dp_pin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN given by the club admin"></label>':'')
-    +(pReady()&&ADMIN&&!ADMIN_PW?'<p class="note" style="margin:0 2px 8px">Admin: log out and log in again to upload without a PIN.</p>':'')
     +(!pReady()?'<p class="note" style="margin:0 2px 8px">Google Drive is not connected yet, so this photo is saved on this device only.</p>':'')
     +'<div id="dp_prev" class="pp-prev"></div>'
     +'<label class="btn s" style="display:block;text-align:center">Choose photo<input type="file" id="dp_file" accept="image/*" hidden></label>'
@@ -2741,7 +2740,7 @@ cpbSync();
 /* top bar */
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
-.mark{width:40px;height:40px;border-radius:12px;background:var(--lime);display:grid;place-items:center;flex:none}
+.mark{width:40px;height:40px;border-radius:12px;background:#000;overflow:hidden;display:grid;place-items:center;flex:none}
 .brand b{font-size:17px;letter-spacing:.3px;white-space:nowrap}.brand b span{color:var(--lime)}
 .auth{display:flex;gap:8px;flex:none}
 .sbtn{font:inherit;font-size:13px;font-weight:700;border-radius:999px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-block}
@@ -2909,7 +2908,7 @@ select{width:100%;margin-top:6px;font:inherit;font-size:15px;color:var(--ink);ba
 </style><div class="shell" data-view="home">
 <div class="wrap">
   <div class="top">
-    <a class="brand" href="#welcome"><div class="mark"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1a2300" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></div><b>PUSHBIKE <span>LEAGUE MYS</span></b></a>
+    <a class="brand" href="#welcome"><div class="mark"><img src="plm-logo.png" alt="PLM" width="42" height="42" style="width:100%;height:100%;display:block;object-fit:cover"></div><b>PUSHBIKE <span>LEAGUE MYS</span></b></a>
     <div class="auth"><a href="#login" class="sbtn ghost">Log in</a><a href="#signup" class="sbtn fill">Sign up</a></div>
   </div>
 
