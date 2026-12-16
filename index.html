@@ -93,6 +93,10 @@ h3{margin:4px 2px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5p
 .tlogo{width:72px;height:72px;border-radius:18px;object-fit:contain;background:#fff;display:block;flex:none}
 .tlogo.ini{background:#1b1f26;color:var(--lime);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;letter-spacing:.5px;background-image:none}
 .tlogo.big{width:104px;height:104px;border-radius:24px;font-size:26px}
+.tlogo.sm{width:20px;height:20px;border-radius:6px;font-size:8px;letter-spacing:0}
+.tlogo.xs{width:16px;height:16px;border-radius:5px;font-size:7px;letter-spacing:0}
+.pteam{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;font-weight:600;opacity:.92}
+.mid .tl{display:flex;align-items:center;gap:6px}
 .tcard.locked{opacity:.6}.tmine.lk{background:none;font-size:13px}
 .tmine{position:absolute;top:8px;right:8px;font-size:11px;font-weight:800;color:var(--lime-ink,#1a2300);background:var(--lime);border-radius:999px;padding:2px 8px}
 .thead .tlogo{margin:0 auto}.thead{text-align:center}.thead h2{margin:10px 0 2px}.thead .sub{color:var(--muted);font-size:13px}
@@ -554,7 +558,7 @@ function boardHtml(team,grp,gattr){
   if(grp==null&&unr.length)h+='<h3>No race results yet ('+unr.length+')</h3><div class="card">'+unr.map(function(s){return '<div class="row" data-r="'+s.r.id+'"><div class="rk">–</div>'+avatar(s.r)+'<div class="mid"><b>'+esc(s.r.nick)+'</b>'+teamLine(s.r)+'<span>Registered rider</span></div><div class="pt"><b>0</b><span>pts</span></div></div>';}).join("")+'</div>';
   return h;
 }
-function teamLine(r){var t=riderTeam(r.id);return t?'<span style="display:block">'+esc(teamName(t))+'</span>':'';}
+function teamLine(r){var t=riderTeam(r.id);return t?'<span class="tl">'+teamBadge(t,'xs')+esc(teamName(t))+'</span>':'';}
 function rowHtml(s){
   var rc=s.rank<=3?" r"+s.rank:"";
   return '<div class="row" data-r="'+s.r.id+'"><div class="rk'+rc+'">'+s.rank+'</div>'+avatar(s.r)+'<div class="mid"><b>'+esc(s.r.nick)+'</b>'+teamLine(s.r)+'<span>'+s.races+' races · '+s.pod+' podiums'+(s.r.bib?' · #'+s.r.bib:'')+'</span></div><div class="pt"><b>'+s.pts+'</b><span>pts</span></div></div>';
@@ -771,7 +775,7 @@ function viewProfile(id){
   var r=byId[id],all=standings(null),me=all.filter(function(s){return s.r.id===id;})[0];
   var mine=RES.filter(function(x){return x.rid===id;});
   var h='<button class="back" id="back" type="button">‹ Back</button>';
-  h+='<div class="pole"><span class="tag">'+(me.rank?"OVERALL "+ord(me.rank):"NO RESULTS YET")+'</span><div class="pts"><b>'+me.pts+'</b><span>POINTS</span></div><div class="prow">'+(picOf(r)?'<div class="pav zoom" data-act="pic-zoom" data-id="'+esc(r.id)+'" role="button" aria-label="Enlarge photo"><img src="'+picOf(r)+'" alt=""></div>':'<div class="pav lockd">'+sil()+'</div>')+'<div><h2>'+esc(r.nick)+'</h2><div class="sub">'+esc(r.name)+(r.bib?' · #'+r.bib:'')+(r.born?' · '+(r.bm?MN[r.bm-1]+' ':'')+r.born+(r.bi?' (est.)':''):'')+'</div></div></div></div>';
+  h+='<div class="pole"><span class="tag">'+(me.rank?"OVERALL "+ord(me.rank):"NO RESULTS YET")+'</span><div class="pts"><b>'+me.pts+'</b><span>POINTS</span></div><div class="prow">'+(picOf(r)?'<div class="pav zoom" data-act="pic-zoom" data-id="'+esc(r.id)+'" role="button" aria-label="Enlarge photo"><img src="'+picOf(r)+'" alt=""></div>':'<div class="pav lockd">'+sil()+'</div>')+'<div><h2>'+esc(r.nick)+'</h2><div class="sub">'+esc(r.name)+(r.bib?' · #'+r.bib:'')+(r.born?' · '+(r.bm?MN[r.bm-1]+' ':'')+r.born+(r.bi?' (est.)':''):'')+'</div>'+(riderTeam(id)?'<div class="pteam">'+teamBadge(riderTeam(id),'sm')+'<span>'+esc(teamName(riderTeam(id)))+'</span></div>':'')+'</div></div></div>';
   h+='<div class="kv k5"><div><b>'+me.races+'</b><span>Races</span></div><div><b>'+me.pod+'</b><span>Podiums</span></div><div><b>'+me.top10+'</b><span>Top 10</span></div><div><b>'+(me.best?ord(me.best):"–")+'</b><span>Best finish</span></div><div><b>'+(me.races?(me.pts/me.races).toFixed(1):"–")+'</b><span>Pts / race</span></div></div>';
   if(me.bonus)h+='<div class="note" style="margin:-4px 2px 8px">🌏 Includes <b>+'+me.bonus+'</b> bonus points for racing outside Malaysia.</div>';
   var bd=badgesFor(me);if(me.races)h+='<div class="badges">'+bd.map(function(b){return '<span class="badge">'+b+'</span>';}).join("")+'</div>';
@@ -2101,7 +2105,7 @@ function blockedRider(id){var t=riderTeam(id);return'<button class="back" id="ba
 var teamSub="pole";
 function teamName(code){for(var i=0;i<TEAM_LIST.length;i++)if(TEAM_LIST[i][0]===code)return TEAM_LIST[i][1];return code;}
 function teamLogo(code){var d=DPICS["TEAM_"+code];if(d&&d.id)return"https://lh3.googleusercontent.com/d/"+encodeURIComponent(d.id);return(D.teamLogos&&D.teamLogos[code])||"";}
-function teamBadge(code,big){var u=teamLogo(code);return u?'<img class="tlogo'+(big?' big':'')+'" src="'+esc(u)+'" alt="'+esc(teamName(code))+' logo" loading="lazy">':'<div class="tlogo ini'+(big?' big':'')+'">'+esc(code)+'</div>';}
+function teamBadge(code,big){var u=teamLogo(code),z=big===true?' big':big?' '+big:'';return u?'<img class="tlogo'+z+'" src="'+esc(u)+'" alt="'+esc(teamName(code))+' logo" loading="lazy">':'<div class="tlogo ini'+z+'">'+esc(code)+'</div>';}
 function viewTeams(){
   if(curTeam&&(!TEAM_LIST.some(function(t){return t[0]===curTeam;})||!canOpenTeam(curTeam)))curTeam=null;
   if(!curTeam){
