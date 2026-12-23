@@ -74,9 +74,50 @@ function clean_(rec) {
   return r;
 }
 
+/* ---- "I'm going" list: public, one entry per device per race ---- */
+function goingSheet_() {
+  var ss = sheet_().getParent(), sh = ss.getSheetByName("going");
+  if (!sh) { sh = ss.insertSheet("going"); sh.appendRow(["eventId", "token", "name", "time"]); }
+  return sh;
+}
+
+function goingRows_(sh) {
+  var last = sh.getLastRow();
+  return last < 2 ? [] : sh.getRange(2, 1, last - 1, 3).getValues();
+}
+
+function going_(token) {
+  var res = {}, mine = {};
+  goingRows_(goingSheet_()).forEach(function (r) {
+    (res[r[0]] = res[r[0]] || []).push(String(r[2]));
+    if (token && String(r[1]) === token) mine[r[0]] = String(r[2]);
+  });
+  return { going: res, mine: mine };
+}
+
+function goingPost_(b) {
+  var id = String(b.id || ""), token = String(b.token || "").slice(0, 80);
+  // strip leading = + - @ so a name can never run as a Sheet formula
+  var name = String(b.name || "").trim().replace(/^[=+\-@\s]+/, "").slice(0, 60);
+  if (!id || !token || !findRow_(sheet_(), id)) return { error: "unknown race" };
+  var sh = goingSheet_(), rows = goingRows_(sh), row = 0;
+  for (var i = 0; i < rows.length; i++) if (String(rows[i][0]) === id && String(rows[i][1]) === token) { row = i + 2; break; }
+  if (b.action === "ungoing") { if (row) sh.deleteRow(row); }
+  else {
+    if (!name) return { error: "name needed" };
+    if (row) sh.getRange(row, 3).setValue(name);
+    else {
+      if (rows.filter(function (r) { return String(r[0]) === id; }).length >= 300) return { error: "list is full" };
+      sh.appendRow([id, token, name, new Date()]);
+    }
+  }
+  return { ok: true, list: going_("").going[id] || [] };
+}
+
 function doGet(e) {
   var kind = e && e.parameter && e.parameter.kind;
   if (kind === "events") return out_(readAll_());
+  if (kind === "going") return out_(going_(String(e.parameter.token || "")));
   if (kind === "settings") {
     var raw = PropertiesService.getScriptProperties().getProperty("OPENTRACK"), ot = null;
     try { ot = raw ? JSON.parse(raw) : null; } catch (x) { ot = null; }
@@ -90,6 +131,7 @@ function doPost(e) {
   try {
     lock.waitLock(20000);
     var b = JSON.parse(e.postData.contents);
+    if (b.kind === "going") return out_(goingPost_(b));   // no admin key needed
     if (!b.key || b.key !== ADMIN_KEY) return out_({ error: "forbidden" });
 
     if (b.action === "upload") {

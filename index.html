@@ -420,6 +420,34 @@ header .wrap{position:relative}
 @keyframes pi-blink{50%{opacity:1}0%,100%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){#plmIntro *{animation-duration:.01s!important;animation-delay:0s!important}}
 </style>
+<style>
+#gopop{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:14px}
+.gosheet{background:var(--card,#fff);color:var(--ink,#111);border-radius:20px;width:100%;max-width:440px;max-height:92vh;overflow:auto;padding:16px 0}
+.gosheet>*{margin-left:16px;margin-right:16px}
+.gohead{display:flex;justify-content:space-between;align-items:center}.gohead h2{margin:0;font-size:20px}
+.gox{border:0;background:var(--chip,#eee);color:inherit;width:36px;height:36px;border-radius:50%;font-size:22px}
+.gosheet .gorow{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:10px 0;padding:0 16px;scroll-padding:0 16px;align-items:flex-start}
+.gocard{flex:0 0 82%;scroll-snap-align:start;border:1px solid var(--line,#ddd);border-radius:16px;padding:14px;text-align:left}
+.gocard>img{width:100%;height:150px;object-fit:contain;border-radius:10px;margin-bottom:8px}
+.gocard a{color:inherit;font-size:13px}
+.godays{display:inline-block;background:var(--lime,#c6f432);color:var(--lime-ink,#111);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800}
+.gotitle{font-weight:800;font-size:17px;margin:8px 0 4px}
+.gonote{color:var(--muted,#777);font-size:12px;line-height:1.6}
+.gobox{margin-top:10px;border-top:1px solid var(--line,#ddd);padding-top:8px;text-align:left}
+.gonum{font-size:13px}
+.gochips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:76px;overflow:auto}
+.gochips span{background:var(--chip,#eee);border-radius:999px;padding:3px 9px;font-size:12px}
+.gobtn,.goall{width:100%;margin-top:8px;border:0;border-radius:12px;padding:11px;font-weight:800;font-size:14px;background:var(--lime,#c6f432);color:var(--lime-ink,#111)}
+.gobtn.on,.goall{background:var(--chip,#eee);color:var(--ink,#111)}
+.gosheet .goall{width:calc(100% - 32px)}
+.goname{width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line,#ccc);background:transparent;color:inherit;font-size:16px}
+.goerr{color:var(--hot,#d33);font-size:12px;margin-top:4px}
+#gopop{background:rgba(0,0,0,.35)}
+.gosheet{background:rgba(23,26,31,.55);background:color-mix(in srgb,var(--card,#171a1f) 50%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.gocard{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.18)}
+.gochips span,.gox,.gosheet .goall{background:rgba(127,127,127,.25)}
+.gosheet .gonote{color:var(--ink,#fff);opacity:.75}
+</style>
 </head>
 <body>
 <div id="plmIntro" data-v="1" role="dialog" aria-label="Pushbike League Malaysia intro"><div class="glow"></div><div class="lines"><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="ring"></div><div class="flash"></div>
@@ -1813,6 +1841,68 @@ function viewEvents(){
   if(past.length)h+='<div class="evsub">Past events</div><div class="card" style="overflow:hidden">'+past.map(function(x){return evCard(x,true);}).join("")+'</div>';
   return h;
 }
+/* ---- "I'm going" list + first-visit upcoming races pop-up ---- */
+var GOING={},GOMINE={},GOON=false;
+function goUrl(){return/^https:\/\//.test(EV_DB)?EV_DB:MK_DB;}
+function goLoad(){
+  return fetch(goUrl()+"?kind=going&token="+encodeURIComponent(mkToken())+"&t="+Date.now()).then(function(r){return r.json();}).then(function(j){
+    if(!j||!j.going)return;GOON=true;GOING=j.going;GOMINE=j.mine||{};goPaint();
+  }).catch(function(){});
+}
+function goInner(id,asking){
+  var L=GOING[id]||[],me=GOMINE[id],h='<div class="gonum">'+(L.length?'<b>'+L.length+'</b> going':'Be the first to join')+'</div>';
+  if(L.length)h+='<div class="gochips">'+L.map(function(n){return'<span>'+esc(n)+'</span>';}).join("")+'</div>';
+  if(asking)h+='<input class="goname" maxlength="60" placeholder="Rider nickname(s)" aria-label="Rider nickname" value="'+esc(goGuess())+'"><div class="gonote">Everyone can see this name.</div><button type="button" class="gobtn" data-go="send">Confirm</button>';
+  else if(me)h+='<button type="button" class="gobtn on" data-go="cancel">✓ You’re going · tap to cancel</button>';
+  else h+='<button type="button" class="gobtn" data-go="ask">I’m going</button>';
+  return h+'<div class="goerr" aria-live="polite"></div>';
+}
+function goBox(id){return'<div class="gobox" data-gobox="'+esc(id)+'">'+goInner(id)+'</div>';}
+function goPaint(){Array.prototype.forEach.call(document.querySelectorAll("[data-gobox]"),function(b){if(!b.querySelector(".goname"))b.innerHTML=goInner(b.getAttribute("data-gobox"));});}
+function goGuess(){var U=window.__cpbUser;try{return localStorage.getItem("cpb_goname")||(U&&U.name)||"";}catch(_){return(U&&U.name)||"";}}
+function goSend(box,action,name){
+  var id=box.getAttribute("data-gobox"),btn=box.querySelector(".gobtn");btn.disabled=true;btn.textContent="Saving…";
+  fetch(goUrl(),{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({kind:"going",action:action,id:id,name:name,token:mkToken()})}).then(function(r){return r.json();}).then(function(j){
+    if(!j||!j.ok||!j.list)throw new Error("not saved");
+    GOON=true;GOING[id]=j.list;if(action==="going")GOMINE[id]=name;else delete GOMINE[id];
+    box.innerHTML=goInner(id);goPaint();
+  }).catch(function(){box.innerHTML=goInner(id);box.querySelector(".goerr").textContent="Could not save. Please try again later.";});
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-go]");if(!b)return;var act=b.getAttribute("data-go");
+  if(act==="close"){var p=document.getElementById("gopop");if(p)p.remove();return;}
+  if(act==="all"){var q=document.getElementById("gopop");if(q)q.remove();location.hash="#app/races";return;}
+  var box=b.closest("[data-gobox]");if(!box)return;var id=box.getAttribute("data-gobox");
+  if(act==="ask"){box.innerHTML=goInner(id,true);box.querySelector(".goname").focus();}
+  else if(act==="send"){var n=box.querySelector(".goname").value.trim();if(!n){box.querySelector(".goerr").textContent="Enter a rider nickname";return;}try{localStorage.setItem("cpb_goname",n);}catch(_){}goSend(box,"going",n);}
+  else if(act==="cancel")goSend(box,"ungoing","");
+});
+function goPopup(list){
+  var t=evToday(),up=list.filter(function(x){return(x.date||"")>=t;}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0;});
+  if(!up.length||document.getElementById("gopop"))return;
+  var el=document.createElement("div");el.id="gopop";
+  el.innerHTML='<div class="gosheet" role="dialog" aria-modal="true" aria-label="Upcoming races"><div class="gohead"><h2>Upcoming races</h2><button type="button" class="gox" data-go="close" aria-label="Close">×</button></div>'
+   +(up.length>1?'<div class="gonote">Swipe sideways for more →</div>':'')
+   +'<div class="gorow">'+up.map(function(x){var ps=evPoster(x),l=evLink(x);return'<div class="gocard">'+(ps?'<img src="'+esc(ps)+'" alt="Poster">':'')+'<div class="godays">🏁 '+esc(evDays(x.date))+'</div><div class="gotitle">'+esc(x.name)+'</div><div class="gonote">📅 '+esc(fmtDate(x.date))+'<br>📍 '+esc(x.location)+'</div>'+(l?'<a href="'+esc(l)+'" target="_blank" rel="noopener noreferrer">Race website</a>':'')+goBox(x.id)+'</div>';}).join("")+'</div>'
+   +'<button type="button" class="goall" data-go="all">See all races</button></div>';
+  document.body.appendChild(el);
+  try{localStorage.setItem("cpb_intro_v1","1");}catch(_){}
+}
+setTimeout(function(){
+  goLoad();
+  var seen=false;try{seen=!!localStorage.getItem("cpb_intro_v1");}catch(_){}
+  if(seen||/^#(login|signup)/.test(location.hash))return;
+  evLoad(3).then(function(o){
+    var list=Object.keys(o||{}).filter(function(k){return o[k]&&typeof o[k]==="object";}).map(function(k){return Object.assign({},o[k],{id:k});});
+    /* wait until the intro and the new-season pop-up are closed, so two pop-ups never stack */
+    var w=setInterval(function(){
+      var pu=document.getElementById("puHost"),puDone=false;try{puDone=sessionStorage.getItem("cpbPu27")==="1";}catch(_){puDone=true;}
+      if(document.getElementById("plmIntro")||(pu&&pu.classList.contains("show"))||/^#(login|signup)/.test(location.hash))return;
+      if(pu&&!puDone&&!/^#(app|adminlogin)/.test(location.hash))return;
+      clearInterval(w);goPopup(list);
+    },500);
+  }).catch(function(){});
+},0);
 var viewRaces0=viewRaces;
 viewRaces=function(){
   var parts=viewRules().split('<h3>How the league works</h3>');
@@ -1999,7 +2089,7 @@ function evCardC(x){
   var big=p.length===3?'<div class="evbig">'+parseInt(p[2],10)+'<small>'+mon[parseInt(p[1],10)-1]+' '+p[0]+'</small></div>':'';
   var ex=evExtra(x);
   return'<div class="evk">'+ex.poster+'<div class="evkd">'+big+'<div class="evwhen">🏁 '+esc(evDays(x.date))+'</div></div>'
-   +'<div class="evn">'+esc(x.name)+'</div><div class="evl">📍 '+esc(x.location)+'</div>'+ex.link
+   +'<div class="evn">'+esc(x.name)+'</div><div class="evl">📍 '+esc(x.location)+'</div>'+ex.link+((x.date||"")>=evToday()?goBox(x.id):"")
    +(ADMIN?'<div class="evadm"><button type="button" class="ebtn" data-act="ev-edit" data-id="'+esc(x.id)+'">Edit</button><button type="button" class="ebtn" style="color:var(--hot)" data-act="ev-del" data-id="'+esc(x.id)+'">Delete</button></div>':'')+'</div>';
 }
 function evBarrel(){
