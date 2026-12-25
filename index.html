@@ -324,6 +324,7 @@ header .wrap{position:relative}
 .regtag.ok{background:var(--lime);color:var(--lime-ink)}
 .regtag.warn{background:#ffe3df;color:#a8230f}
 .regtag.rid{background:var(--hero);color:var(--hero-ink)}
+.regwa{display:block;margin-top:8px;padding:11px;border-radius:12px;background:#25d366;color:#062b14;text-align:center;font-weight:800;font-size:14px;text-decoration:none}
 .regbtns{display:flex;gap:8px;margin:8px 0 10px}
 .regbtns .btn{margin-top:0;min-height:42px}
 .regbtns .btn.no{background:transparent;color:var(--hot);border:1.5px solid var(--hot)}
@@ -1289,6 +1290,18 @@ function regLoad(){
    .then(function(){REG.loading=false;regPaint();});
 }
 function regDate(t){var d=new Date(t);return isNaN(d)?"":d.toLocaleDateString(undefined,{day:"numeric",month:"short"})+" "+d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});}
+/* WhatsApp message asking a parent to verify their email; 012-345 6789 becomes 60123456789 */
+function regWa(x){
+  var raw=String(x.phone||"").trim(),n=raw.replace(/\D/g,"");
+  if(raw.charAt(0)!=="+"){n=n.replace(/^00/,"");if(n.charAt(0)==="0")n="6"+n;else if(/^1\d{8,9}$/.test(n))n="60"+n;}
+  if(n.length<9||n.length>15)return"";
+  var site=/^https?:$/.test(location.protocol)?location.origin+location.pathname:"https://pushbikeleaguemys.pages.dev/";
+  var msg="Hi "+(x.parent||"there")+", this is Pushbike League Malaysia. We received the sign-up for "+(x.name||x.nick||"your rider")+", but the email "+x.email+" is not verified yet.\n\n"
+    +"1. Open the verification email from us (please check Spam too) and tap the link.\n"
+    +"2. Then log in here: "+site+"#login\n\n"
+    +"No email? Log in and tap \"Resend email\". Already verified? Just log in once so we can see it. Thank you!";
+  return"https://wa.me/"+n+"?text="+encodeURIComponent(msg);
+}
 function regRow(x){
   var busy=!!REG.busy[x.uid],tag=x.status==="Approved"?'<span class="regtag ok">Approved</span>':x.status==="Rejected"?'<span class="regtag warn">Rejected</span>':'<span class="regtag">Pending</span>';
   var ph=String(x.phone||"").replace(/[^\d+]/g,"");
@@ -1301,7 +1314,9 @@ function regRow(x){
   return'<div class="regrow"><h4>'+esc(x.name||x.nick||"(no name)")+tag+(x.rid?'<span class="regtag rid">'+esc(x.rid)+'</span>':'')+(x.verified?'':'<span class="regtag warn">Email not verified</span>')+'</h4>'
    +'<div class="meta"><b>'+esc(x.team)+'</b>'+(x.nick?' · '+esc(x.nick):'')+(x.bib?' · bib '+esc(x.bib):'')+(x.dob?' · born '+esc(x.dob):'')+more
    +'<br>Parent: '+esc(x.parent||"-")+(ph?' · <a href="tel:'+esc(ph)+'">'+esc(x.phone)+'</a>':'')
-   +'<br>'+esc(x.email)+' · '+esc(regDate(x.ts))+'</div><div class="regbtns">'+b+'</div></div>';
+   +'<br>'+esc(x.email)+' · '+esc(regDate(x.ts))+'</div>'
+   +(!x.verified&&x.status!=="Rejected"?(regWa(x)?'<a class="regwa" href="'+esc(regWa(x))+'" target="_blank" rel="noopener noreferrer">WhatsApp: remind to verify email</a>':'<div class="meta">No usable phone number to send a WhatsApp reminder.</div>'):'')
+   +'<div class="regbtns">'+b+'</div></div>';
 }
 function regInner(){
   if(!regApiOk())return'<b>New registrations</b><p class="note">The sign-up backend is not connected in this app.</p>';
@@ -1335,7 +1350,17 @@ var regRender3=render;render=function(){
 };
 document.addEventListener("click",function(e){
   var a=e.target.closest&&e.target.closest("[data-act]");if(!a)return;var act=a.dataset.act;
-  if(act==="reg-refresh"){REG.err="";regLoad();return;}
+  if(act==="reg-refresh"){
+    if(REG.loading){toast("Still checking…");return;}
+    var had={},first=!REG.loaded;REG.rows.forEach(function(r){had[r.uid]=1;});
+    REG.err="";a.textContent="Checking…";a.disabled=true;
+    regLoad().then(function(){
+      if(REG.err){toast("Could not refresh registrations");return;}
+      var n=REG.rows.filter(function(r){return!had[r.uid];}).length;
+      toast(first?"Registrations loaded":n?n+" new registration"+(n>1?"s":""):"No new registrations");
+    });
+    return;
+  }
   if(act==="reg-filter"){REG.filter=a.dataset.f;regPaint();return;}
   if(act!=="reg-approve"&&act!=="reg-reject"&&act!=="reg-pending")return;
   if(!ADMIN||!ADMIN_PW)return;
@@ -1497,14 +1522,14 @@ document.addEventListener("click",function(e){
   if(act==="login-open"){modal('<h2 class="mh">Admin / coach login</h2><p class="note" style="margin:0 0 4px">Admins can edit results, riders and photos and sync from Excel. Coaches can view full rider details.</p>'+fld("ID","l_id","",'autocomplete="username" autocapitalize="none" autocorrect="off"')+'<label class="fl"><span>Password</span><input id="l_pw" type="password" autocomplete="current-password"></label><p class="note" id="l_err" style="color:var(--hot);margin:8px 0 0;min-height:18px"></p><div class="brow"><button type="button" class="btn s" data-act="close">Cancel</button><button type="button" class="btn" data-primary data-act="login-go">Log in</button></div>');setTimeout(function(){var i=$("l_id");if(i)i.focus();},50);return;}
   if(act==="login-go"){
     var id=($("l_id").value||"").trim().toLowerCase(),pw=$("l_pw").value||"";
-    if(id===AUTH_ID&&sha256("cpb|"+id+"|"+pw)===AUTH_HASH){ADMIN=true;ADMIN_PW=pw;try{sessionStorage.setItem("cpb_admin","1");}catch(_){}closeModal();tab="admin";openRider=null;render();toast("Logged in as admin");}
-    else if(id===COACH_ID&&sha256("cpb|"+id+"|"+pw)===COACH_HASH){COACH=true;COACH_PW=pw;try{sessionStorage.setItem("cpb_coach","1");}catch(_){}closeModal();tab="team";openRider=null;render();toast("Logged in as coach");unlockDetails(pw,true);asmSync();}
+    if(id===AUTH_ID&&sha256("cpb|"+id+"|"+pw)===AUTH_HASH){ADMIN=true;ADMIN_PW=pw;try{sessionStorage.setItem("cpb_pw",pw);sessionStorage.setItem("cpb_admin","1");}catch(_){}closeModal();tab="admin";openRider=null;render();toast("Logged in as admin");}
+    else if(id===COACH_ID&&sha256("cpb|"+id+"|"+pw)===COACH_HASH){COACH=true;COACH_PW=pw;try{sessionStorage.setItem("cpb_pw",pw);sessionStorage.setItem("cpb_coach","1");}catch(_){}closeModal();tab="team";openRider=null;render();toast("Logged in as coach");unlockDetails(pw,true);asmSync();}
     else{$("l_err").textContent="Wrong ID or password.";$("l_pw").value="";}
     return;
   }
   if(!ADMIN&&!COACH&&act!=="logout")return;
   if(!ADMIN&&act!=="logout")return;
-  if(act==="logout"){ADMIN=false;ADMIN_PW=null;COACH=false;COACH_PW=null;DETAILS=null;try{sessionStorage.removeItem("cpb_admin");sessionStorage.removeItem("cpb_coach");}catch(_){}if(tab==="admin")tab="board";render();toast("Logged out");return;}
+  if(act==="logout"){ADMIN=false;ADMIN_PW=null;COACH=false;COACH_PW=null;DETAILS=null;try{sessionStorage.removeItem("cpb_pw");sessionStorage.removeItem("cpb_admin");sessionStorage.removeItem("cpb_coach");}catch(_){}if(tab==="admin")tab="board";render();toast("Logged out");return;}
   if(act==="add-rider"){riderForm(null);return;}
   if(act==="edit-rider"){riderForm(a.dataset.id);return;}
   if(act==="photo-clear"){editPic="";var pp=$("pp");if(pp)pp.innerHTML=sil();return;}
@@ -2139,6 +2164,8 @@ var renderEv0=render;render=function(){renderEv0();evBarrel();};
 /* ---- parent photo updates: photos live in Google Drive through an Apps Script web app ---- */
 var PHOTO_API="https://script.google.com/macros/s/AKfycbzGavHjUUDD6OgdaoPDa5G5lvb8oyKQmSFDWd4onUVQHmv9ChS4shsdlkM3Y19KC-vR/exec";   // paste your Apps Script web app URL here (see setup steps)
 var LSP="cpb_drive_pics_v1",DPICS={},ADMIN_PW=null,dpPic=null,dpBusy=false;
+/* kept for this browser tab only, so a refresh does not need a new login; cleared on log out */
+try{if(ADMIN)ADMIN_PW=sessionStorage.getItem("cpb_pw");if(COACH)COACH_PW=sessionStorage.getItem("cpb_pw");}catch(_){}
 try{DPICS=JSON.parse(localStorage.getItem(LSP)||"{}")||{};}catch(_){DPICS={};}
 function pReady(){return/^https:\/\//.test(PHOTO_API);}
 function dpCache(){try{localStorage.setItem(LSP,JSON.stringify(DPICS));}catch(_){}}
@@ -2548,6 +2575,21 @@ function mrList(){
 }
 
 /* ---- admin review queue ---- */
+function mrQueueRefresh(btn){
+  var had={};MR.queue.forEach(function(x){had[x.sid]=1;});
+  btn.textContent="Checking…";btn.disabled=true;
+  mrPull().then(mrQueueLoad).then(function(){
+    btn.textContent="Refresh";btn.disabled=false;
+    if(MR.qErr){toast(MR.qErr);return;}
+    var n=MR.queue.filter(function(x){return x.status==="pending"&&!had[x.sid];}).length;
+    toast(n?n+" new result"+(n>1?"s":"")+" to review":"No new results");
+  });
+}
+/* new results also show up by themselves while the Admin tab is open */
+setInterval(function(){
+  var t=document.activeElement&&document.activeElement.tagName;
+  if(tab==="admin"&&ADMIN&&asmCreds()&&mrOn()&&!document.hidden&&t!=="INPUT"&&t!=="TEXTAREA"&&!document.querySelector("#modal.on"))mrQueueLoad();
+},60000);
 function mrQueueLoad(){
   MR.qLoaded=true;
   return mrWithAuth({action:"adminList"},true).then(function(j){MR.queue=j.subs||[];if(j.priv)MR.priv=j.priv;MR.qErr="";}).catch(function(e){MR.qErr=mrErr(e);}).then(function(){if(!document.querySelector("#modal.on"))render();});
@@ -2607,7 +2649,7 @@ document.addEventListener("click",function(e){
   else if(act==="ms-withdraw"){if(confirm("Withdraw this submission?"))mrWithAuth({action:"withdraw",sid:sid}).then(mrMine).then(mrList).catch(function(x){toast(mrErr(x));});}
   else if(act==="ms-again"){var s=MR.mine.filter(function(x){return x.sid===sid;})[0];if(s)mrSubmitForm(s.rid,s);}
   else if(!ADMIN)return;
-  else if(act==="mq-refresh")mrQueueLoad();
+  else if(act==="mq-refresh")mrQueueRefresh(a);
   else if(act==="mq-proof"){mrWithAuth({action:"proof",sid:sid},true).then(function(j){modal('<h2 class="mh">Proof</h2><img src="'+esc(j.data)+'" alt="Proof photo" style="width:100%;border-radius:12px"><button type="button" class="btn s" data-act="close" style="margin-top:10px">Close</button>');}).catch(function(x){toast(mrErr(x));});}
   else if(act==="mq-ok"){var i=$("mq_pl_"+sid),extra={};if(i){if(!(/^\d{1,3}$/.test(i.value)&&+i.value>0)){toast("Enter a valid place");return;}extra.place=i.value;}mrReview(sid,"approved",extra);}
   else if(act==="mq-no"){var why=prompt("Reason (the parent will see this)","Proof does not show the result");if(why!==null)mrReview(sid,"rejected",{reason:why});}
@@ -3579,9 +3621,23 @@ window.__cpbSync=function(t,rid){
   if(MODE!=="app")return;
   var h="#app/"+(rid?"rider/"+encodeURIComponent(rid):t);
   if(location.hash!==h)history.replaceState(null,"",h);
+  keepRoute();
 };
-window.addEventListener("hashchange",route);
-route();
+/* refresh stays on the same page, even if the browser drops the #... part of the address */
+function keepRoute(){try{sessionStorage.setItem("plm_route",location.hash||"#welcome");}catch(_){}}
+(function(){try{
+  var nav=performance.getEntriesByType("navigation")[0],was=sessionStorage.getItem("plm_route")||"";
+  if(nav&&nav.type==="reload"&&!location.hash&&/^#(app|login|signup)/.test(was))history.replaceState(null,"",was);
+  /* a newly signed-up rider's profile only exists after the roster loads: open it once it arrives */
+  var m=location.hash.match(/^#app\/rider\/([^/]+)$/);
+  if(m){var want=decodeURIComponent(m[1]),n=0,w=setInterval(function(){
+    var D=window.__cpb&&window.__cpb.D,here=D&&D.riders.some(function(r){return r.id===want;});
+    if(++n>40||(location.hash!=="#app/board"&&location.hash!==m[0]))clearInterval(w);
+    else if(here){clearInterval(w);if(location.hash!==m[0])window.__cpbGo("board",want);}
+  },500);}
+}catch(_){}})();
+window.addEventListener("hashchange",function(){route();keepRoute();});
+route();keepRoute();
 })();
 </script>
 <script>
