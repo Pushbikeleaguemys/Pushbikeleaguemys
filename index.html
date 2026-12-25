@@ -3558,6 +3558,7 @@ function rosterPull(force){
       var full=(/^\d{4}-\d{2}-\d{2}/.exec(String(x.dob||""))||[""])[0];
       var ex=byId[id];
       if(ex&&full)ex.dob=full;
+      if(ex&&!ex.fromReg&&(!ex.born||ex.bi)&&(dm||x.born||x.yob)&&by>=1990&&by<=2035){ex.born=by;delete ex.bi;upd++;}
       if(ex){if(ex.fromReg){var ch=false;if(by>=1990&&by<=2035&&ex.born!==by){ex.born=by;ch=true;}if(bm>=1&&bm<=12&&ex.bm!==bm){ex.bm=bm;ch=true;}if(ch){delete ex.bi;upd++;}}return;}
       var nm=String(x.name||"").trim().slice(0,80),nk=String(x.nick||"").trim().slice(0,40),bib=parseInt(x.bib,10);
       var r={id:id,nick:nk||nm||id,name:nm||nk||id,bib:isNaN(bib)?null:bib,g:"",fromReg:1};
@@ -4916,6 +4917,8 @@ document.head.appendChild(c);document.body.appendChild(n);
 (function(){
 var box=document.createElement("div");box.id="staff";box.hidden=true;document.body.appendChild(box);
 var css=document.createElement("style");css.textContent=".auth{flex-wrap:wrap;justify-content:flex-end;gap:4px}.auth .sbtn{padding-left:8px;padding-right:8px}#staff{position:fixed;inset:0;z-index:9000;overflow:auto;background:var(--bg);color:var(--ink);padding:calc(16px + env(safe-area-inset-top,0px)) 16px 40px}#staff>div{max-width:480px;margin:auto}#staff header{display:flex;justify-content:space-between;align-items:center;gap:8px}#staff h2{margin:8px 0}#staff input,#staff button,#staff .x{font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none}#staff input:not([type=checkbox]){width:100%;box-sizing:border-box;margin:6px 0}#staff .go{width:100%;background:var(--lime);color:var(--lime-ink);font-weight:800;margin-top:8px}#staff .go:disabled{opacity:.4}#staff .row{display:flex;gap:12px;align-items:center;width:100%;margin:6px 0;text-align:left}#staff .row span{margin-left:auto;color:var(--muted)}#staff img.p{width:110px;height:130px;object-fit:cover;border-radius:12px}#staff label{display:flex;gap:10px;padding:10px 0}#staff video{width:100%;border-radius:16px;background:#000;aspect-ratio:1}#staff .res{border:2px solid var(--hot);border-radius:16px;padding:16px;margin:12px 0;text-align:center}#staff .res.ok{border-color:var(--lime);background:var(--lime);color:var(--lime-ink)}";document.head.appendChild(css);
+window.__cpbCard=function(id){var r=byId[id];if(!r)return"";return'<div style="display:flex;gap:12px;align-items:center;text-align:left;margin:0 0 10px">'+(picOf(r)?'<img alt="" src="'+h(picOf(r))+'" style="width:72px;height:84px;object-fit:cover;border-radius:12px">':'')+'<div><b>'+h(r.name||r.nick)+'</b><br>'+h(r.id)+'<br>Year of birth: '+h(r.born&&!r.bi?r.born:"not recorded")+'<br>'+(passOk(r)?"✓ Age verified":"Not yet verified")+'</div></div><button type="button" data-view-rider="'+h(r.id)+'">View rider profile</button>';};
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-view-rider]");if(!t)return;var d=document.getElementById("acctDlg");if(d)d.remove();location.hash="#app/rider/"+encodeURIComponent(t.getAttribute("data-view-rider"));});
 var APPR={},role="",q="",pick="",stream=null,timer=0,NAMES={eo:"Event organiser",tf:"Task force"};
 function h(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return"&#"+c.charCodeAt(0)+";";});}
 function auth(){try{return JSON.parse(sessionStorage.getItem("cpb_"+role));}catch(_){return null;}}
@@ -4934,7 +4937,7 @@ function tf(){
   var ok=passOk(r),ready=r.born&&!r.bi&&picOf(r);
   page("Check documents","<button data-s='list'>All riders</button><div class='row'>"+(picOf(r)?"<img class='p' alt='Rider photo' src='"+h(picOf(r))+"'>":"")+"<div><b>"+h(nm(r))+"</b><br>"+h(r.id)+"<br>Year of birth: "+h(r.bi?"not set":r.born||"not set")+"</div></div>"+
    (ok?"<div class='res ok'><b>AGE VERIFIED</b><br>Checked "+h(ok.on)+" by "+h(APPR[r.id]||"Admin")+"</div><button data-s='undo'>Remove verification</button>":
-   !ready?"<div class='res'>Add this rider’s photo and real year of birth before verifying.</div>":
+   !ready?"<div class='res'>Before verifying, add this rider’s "+[picOf(r)?"":"photo",r.born&&!r.bi?"":"year of birth"].filter(Boolean).join(" and ")+".</div>":
    "<label><input type='checkbox' data-c>I have seen the MyKid or birth certificate</label><label><input type='checkbox' data-c>Name and photo match this rider</label><label><input type='checkbox' data-c>Year of birth on the document is "+h(r.born)+"</label><input data-who placeholder='Approved by: type your full name' maxlength='40' autocomplete='off'><button class='go' data-s='ok' disabled>Approve rider</button>"));
 }
 function save(on){
@@ -4965,7 +4968,7 @@ function check(text){
     return mrPull().then(function(){var r=byId[id],v=r&&passOk(r);result(!!v,v?"✓ Age verified":"Not verified",v?"Live code, checked "+new Date().toLocaleTimeString():"Send this rider to the task force.",r);});
   }).catch(function(e){result(false,"Could not check",h(mrErr(e)));});
 }
-function open(){if(!auth())login();else if(role==="tf"){tf();Promise.all([mrPull(),mrCall({action:"staffLogin",auth:auth()}).then(function(j){APPR=j.approvals||{};}).catch(function(){})]).then(function(){if(role==="tf"&&!pick&&!q)tf();});}else eo();}
+function open(){if(!auth())login();else if(role==="tf"){if(typeof rosterPull==="function"){rosterPull(true);setTimeout(function(){var w=box.querySelector("[data-who]");if(role==="tf"&&!(w&&w.value)&&!box.querySelector("[data-c]:checked"))tf();},3000);}tf();Promise.all([mrPull(),mrCall({action:"staffLogin",auth:auth()}).then(function(j){APPR=j.approvals||{};}).catch(function(){})]).then(function(){if(role==="tf"&&!pick&&!q)tf();});}else eo();}
 function route(){var m=location.hash.match(/^#(eo|tf)$/);stop();role=m?m[1]:"";box.hidden=!role;pick="";q="";if(role)open();}
 box.addEventListener("submit",function(e){e.preventDefault();var a={id:role,pw:e.target.pw.value};
   mrCall({action:"staffLogin",auth:a}).then(function(j){if(!j.ok)throw new Error(j.error);sessionStorage.setItem("cpb_"+role,JSON.stringify(a));open();}).catch(function(x){err(/Unknown action/.test(x.message)?"Update riders-backend.gs and deploy a new version first.":mrErr(x));});});
@@ -5986,6 +5989,7 @@ function openAcct(){
   var title=mine.length?mine.map(function(x){return x.nick;}).join(" · "):(U.name||U.riderId||"My account");
   var ids=mine.map(function(x){return x.id;}).join(" · ");
   d.innerHTML='<div class="box"><h2>'+e2(title)+'</h2><p class="sub">'+e2(isRider({email:U.email})?"Rider ID login":U.email)+(ids?' · '+e2(ids):'')+(team?' · '+e2(team):'')+'</p>'
+   +mine.map(function(x){return window.__cpbCard?window.__cpbCard(x.id):"";}).join("")
    +(window.__cpbMR&&window.__cpbMR.on()?mine.map(function(x){return'<button type="button" class="p" data-mr="edit" data-id="'+e2(x.id)+'">Edit '+e2(x.nick)+'\u2019s profile</button>';}).join("")
    +(mine.length?'<button type="button" data-mr="submit" data-id="'+e2(mine[0].id)+'">Submit race result</button><button type="button" data-mr="list">My submissions</button><hr>':''):'')
    +'<form id="pwf"><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password <small>(min 6)</small><input type="password" name="n1" autocomplete="new-password" minlength="6" required></label><label>Confirm new password<input type="password" name="n2" autocomplete="new-password" required></label><div class="msg" id="pwm"></div><button class="p" type="submit">Change password</button></form>'
