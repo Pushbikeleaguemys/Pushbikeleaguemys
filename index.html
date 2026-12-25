@@ -4720,6 +4720,7 @@ function mrWithAuth(body,asAdmin){
   if(asAdmin){var c=asmCreds();if(mrLive()&&!c)return Promise.reject(new Error("Log out and log in again as admin, then retry"));if(c)body.auth={id:c.id,pw:c.pw};return mrCall(body);}
   if(!mrLive())return mrCall(body);
   if(!window.__cpbToken)return Promise.reject(new Error("Please log in again"));
+  if(body.action==="dobs")body.rids=myRiderIds();
   return window.__cpbToken().then(function(t){body.idToken=t;return mrCall(body);});
 }
 function mrErr(e){var m=(e&&e.message)||"";return(!m||/fetch|network|load failed/i.test(m))?"Could not reach the rider server. Check your connection":m;}
