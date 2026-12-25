@@ -1841,7 +1841,7 @@ function viewEvents(){
   if(past.length)h+='<div class="evsub">Past events</div><div class="card" style="overflow:hidden">'+past.map(function(x){return evCard(x,true);}).join("")+'</div>';
   return h;
 }
-/* ---- "I'm going" list + first-visit upcoming races pop-up ---- */
+/* ---- "I'm going" list + upcoming races pop-up (once per browser session) ---- */
 var GOING={},GOMINE={},GOON=false;
 function goUrl(){return/^https:\/\//.test(EV_DB)?EV_DB:MK_DB;}
 function goLoad(){
@@ -1871,7 +1871,9 @@ function goSend(box,action,name){
 document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-go]");if(!b)return;var act=b.getAttribute("data-go");
   if(act==="close"){var p=document.getElementById("gopop");if(p)p.remove();return;}
-  if(act==="all"){var q=document.getElementById("gopop");if(q)q.remove();location.hash="#app/races";return;}
+  if(act==="all"){var q=document.getElementById("gopop");if(q)q.remove();goHold="#app/races";location.hash=goHold;return;}
+  if(act==="market"||act==="item"){var m=document.getElementById("gopop");if(m)m.remove();location.hash="#app/market";
+    if(act==="item"){var iid=b.getAttribute("data-id");setTimeout(function(){if(!mkFind(iid))MKPOP.forEach(function(x){if(x.id===iid)SHARED.push(x);});mkOpen(iid);},60);}return;}
   var box=b.closest("[data-gobox]");if(!box)return;var id=box.getAttribute("data-gobox");
   if(act==="ask"){box.innerHTML=goInner(id,true);box.querySelector(".goname").focus();}
   else if(act==="send"){var n=box.querySelector(".goname").value.trim();if(!n){box.querySelector(".goerr").textContent="Enter a rider nickname";return;}try{localStorage.setItem("cpb_goname",n);}catch(_){}goSend(box,"going",n);}
@@ -1886,22 +1888,44 @@ function goPopup(list){
    +'<div class="gorow">'+up.map(function(x){var ps=evPoster(x),l=evLink(x);return'<div class="gocard">'+(ps?'<img src="'+esc(ps)+'" alt="Poster">':'')+'<div class="godays">🏁 '+esc(evDays(x.date))+'</div><div class="gotitle">'+esc(x.name)+'</div><div class="gonote">📅 '+esc(fmtDate(x.date))+'<br>📍 '+esc(x.location)+'</div>'+(l?'<a href="'+esc(l)+'" target="_blank" rel="noopener noreferrer">Race website</a>':'')+goBox(x.id)+'</div>';}).join("")+'</div>'
    +'<button type="button" class="goall" data-go="all">See all races</button></div>';
   document.body.appendChild(el);
-  try{localStorage.setItem("cpb_intro_v1","1");}catch(_){}
+  try{sessionStorage.setItem("cpbRacePop","1");}catch(_){}
 }
+/* latest Marketplace uploads pop-up (once per browser session), shown after the race pop-up */
+var MKPOP=[],goHold="";
+function mkPopup(list){
+  if(!list.length||document.getElementById("gopop"))return;
+  var el=document.createElement("div");el.id="gopop";
+  el.innerHTML='<div class="gosheet" role="dialog" aria-modal="true" aria-label="New in the Marketplace"><div class="gohead"><h2>New in the Marketplace</h2><button type="button" class="gox" data-go="close" aria-label="Close">×</button></div>'
+   +(list.length>1?'<div class="gonote">Swipe sideways for more →</div>':'')
+   +'<div class="gorow">'+list.map(function(x){var ph=(x.photos||[])[0];return'<div class="gocard">'+(ph?'<img src="'+esc(ph)+'" referrerpolicy="no-referrer" alt="">':'')+'<div class="godays">'+esc(rm(x.price))+'</div><div class="gotitle">'+esc(x.title)+'</div><div class="gonote">🏷️ '+esc(mkCatLabel(x))+(x.location?'<br>📍 '+esc(x.location):'')+(x.ts?'<br>🕒 '+esc(mkDate(x.ts)):'')+'</div><button type="button" class="gobtn" data-go="item" data-id="'+esc(x.id)+'">View item</button></div>';}).join("")+'</div>'
+   +'<button type="button" class="goall" data-go="market">See all items</button></div>';
+  document.body.appendChild(el);
+  try{sessionStorage.setItem("cpbMkPop","1");}catch(_){}
+}
+/* wait until the intro, the new-season pop-up and any open pop-up are closed, so two never stack */
+function goWhenClear(show){
+  var w=setInterval(function(){
+    var pu=document.getElementById("puHost"),puDone=false;try{puDone=sessionStorage.getItem("cpbPu27")==="1";}catch(_){puDone=true;}
+    if(document.getElementById("plmIntro")||document.getElementById("gopop")||(pu&&pu.classList.contains("show"))||/^#(login|signup)/.test(location.hash))return;
+    if(pu&&!puDone&&!/^#(app|adminlogin)/.test(location.hash))return;
+    if(goHold&&location.hash===goHold)return;
+    clearInterval(w);show();
+  },500);
+}
+function goRows(o){return Object.keys(o||{}).filter(function(k){return o[k]&&typeof o[k]==="object";}).map(function(k){return Object.assign({},o[k],{id:k});});}
+function goSeen(k){try{return!!sessionStorage.getItem(k);}catch(_){return false;}}
 setTimeout(function(){
   goLoad();
-  var seen=false;try{seen=!!localStorage.getItem("cpb_intro_v1");}catch(_){}
-  if(seen||/^#(login|signup)/.test(location.hash))return;
-  evLoad(3).then(function(o){
-    var list=Object.keys(o||{}).filter(function(k){return o[k]&&typeof o[k]==="object";}).map(function(k){return Object.assign({},o[k],{id:k});});
-    /* wait until the intro and the new-season pop-up are closed, so two pop-ups never stack */
-    var w=setInterval(function(){
-      var pu=document.getElementById("puHost"),puDone=false;try{puDone=sessionStorage.getItem("cpbPu27")==="1";}catch(_){puDone=true;}
-      if(document.getElementById("plmIntro")||(pu&&pu.classList.contains("show"))||/^#(login|signup)/.test(location.hash))return;
-      if(pu&&!puDone&&!/^#(app|adminlogin)/.test(location.hash))return;
-      clearInterval(w);goPopup(list);
-    },500);
+  if(/^#(login|signup)/.test(location.hash))return;
+  var races=goSeen("cpbRacePop")?Promise.resolve():evLoad(3).then(function(o){
+    return new Promise(function(done){goWhenClear(function(){goPopup(goRows(o));done();});});
   }).catch(function(){});
+  if(goSeen("cpbMkPop")||!mkReady())return;
+  var items=mkReq("GET").then(goRows).catch(function(){return[];});
+  races.then(function(){return items;}).then(function(list){
+    MKPOP=list.sort(function(a,b){return(b.ts||0)-(a.ts||0);}).slice(0,6);
+    if(MKPOP.length)goWhenClear(function(){mkPopup(MKPOP);});
+  });
 },0);
 var viewRaces0=viewRaces;
 viewRaces=function(){
