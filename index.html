@@ -5047,6 +5047,7 @@ function passHtml(id){
    +'<ul>'+tick("Identity confirmed")+tick("Date of birth verified")+tick("Age group approved")+'</ul>'
    +(v?'<div class="note">Checked '+esc(fmtDate(v.on))+' · valid until 31 Dec '+(Number(v.on.slice(0,4))+1)+'</div>':'<div class="note">The organiser has not checked this rider’s age yet.</div>')+'</div>'
    +'<div id="psqw">'+passQrHtml()+'</div>';
+  if(ADMIN&&mrLive()&&!DOBS[r.id]&&!r.dob)h+='<label class="fl"><span>Date of birth (from MyKid or birth certificate)</span><input type="date" id="psdob" value="'+esc(PASSDOB[r.id]||"")+'"></label>'+(v?'<button type="button" class="btn" data-pass="savedob">'+(PASSBUSY?'Please wait…':'Save date of birth')+'</button>':'');
   if(ADMIN&&mrLive())h+=v?'<button type="button" class="btn s" data-pass="unverify">Remove verification</button>':'<button type="button" class="btn" data-pass="verify">'+(PASSBUSY?'Please wait…':'Verify age')+'</button>';
   return h+'</div>';
 }
@@ -5087,9 +5088,15 @@ function passSet(on){
     if(!picOf(r)){toast("Add the rider’s photo first");return;}
     if(!confirm("Confirm you have checked "+(r.name||r.nick)+"’s MyKid or birth certificate: identity, date of birth and age group ("+r.born+")?"))return;
   }else if(!confirm("Remove this rider’s age verification?"))return;
+  var dob=on?PASSDOB[r.id]||DOBS[r.id]||r.dob||"":"";
+  if(on&&!dob){toast("Enter the rider’s date of birth first");return;}
+  if(on&&dob.slice(0,4)!==String(r.born)){toast("The date of birth year differs from "+r.born+". Check Edit rider.");return;}
   PASSBUSY=true;passDraw();
   var n=new Date(),today=n.getFullYear()+"-"+("0"+(n.getMonth()+1)).slice(-2)+"-"+("0"+n.getDate()).slice(-2);
-  mrWithAuth({action:"verify",rid:r.id,ok:on,born:String(r.born||""),pic:picOf(r),on:today},true).then(mrPull).then(function(){toast(on?"Age verified":"Verification removed");})
+  mrWithAuth({action:"verify",rid:r.id,ok:on,dob:dob,born:String(r.born||""),pic:picOf(r),on:today},true).then(mrPull).then(function(){
+    if(!on){toast("Verification removed");return;}
+    return mrWithAuth({action:"dobs"},true).then(function(j){Object.assign(DOBS,j.dobs);toast(DOBS[r.id]?"Age verified, date of birth saved":"Verified, but the rider script did not save the date of birth");});
+  })
    .catch(function(e){toast(/Unknown action/.test(e.message)?"Update the rider script first (riders-backend.gs)":mrErr(e));})
    .then(function(){PASSBUSY=false;passDraw();if(!document.querySelector("#modal.on"))render();});
 }
@@ -5097,7 +5104,7 @@ document.addEventListener("click",function(e){
   var t=e.target.closest&&e.target.closest("[data-pass]");
   if(!t){if(e.target.id==="passpop")passClose();return;}
   var a=t.getAttribute("data-pass");
-  if(a==="open")passOpen(t.getAttribute("data-id"));else if(a==="close")passClose();else if(a==="newcode")passNew();else if(a==="verify")passSet(true);else if(a==="unverify")passSet(false);
+  if(a==="open")passOpen(t.getAttribute("data-id"));else if(a==="close")passClose();else if(a==="newcode")passNew();else if(a==="verify"||a==="savedob")passSet(true);else if(a==="unverify")passSet(false);
 });
 var passProfile0=viewProfile;
 viewProfile=function(id){
@@ -5105,6 +5112,9 @@ viewProfile=function(id){
   if(passOk(byId[id]))h=h.replace('<h2>'+esc(byId[id].nick)+'</h2>','<h2>'+esc(byId[id].nick)+PASSMARK+'</h2>');
   return h.replace('<div class="kv k5">','<button type="button" class="psopen'+(passOk(byId[id])?' ok':'')+'" data-pass="open" data-id="'+esc(id)+'"><span>🪪 Rider Passport</span><b>'+(passOk(byId[id])?'✓ Age verified':'Not yet verified')+' ›</b></button><div class="kv k5">');
 };
+
+var PASSDOB={};
+document.addEventListener("input",function(e){if(e.target.id==="psdob")PASSDOB[PASSID]=e.target.value;});
 
 /* ---- admin review queue ---- */
 function mrQueueRefresh(btn){
