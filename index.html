@@ -4919,7 +4919,7 @@ var box=document.createElement("div");box.id="staff";box.hidden=true;document.bo
 var css=document.createElement("style");css.textContent=".auth{flex-wrap:wrap;justify-content:flex-end;gap:4px}.auth .sbtn{padding-left:8px;padding-right:8px}#staff{position:fixed;inset:0;z-index:9000;overflow:auto;background:var(--bg);color:var(--ink);padding:calc(16px + env(safe-area-inset-top,0px)) 16px 40px}#staff>div{max-width:480px;margin:auto}#staff header{display:flex;justify-content:space-between;align-items:center;gap:8px}#staff h2{margin:8px 0}#staff input,#staff button,#staff .x{font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none}#staff input:not([type=checkbox]){width:100%;box-sizing:border-box;margin:6px 0}#staff .go{width:100%;background:var(--lime);color:var(--lime-ink);font-weight:800;margin-top:8px}#staff .go:disabled{opacity:.4}#staff .row{display:flex;gap:12px;align-items:center;width:100%;margin:6px 0;text-align:left}#staff .row span{margin-left:auto;color:var(--muted)}#staff img.p{width:110px;height:130px;object-fit:cover;border-radius:12px}#staff label{display:flex;gap:10px;padding:10px 0}#staff video{width:100%;border-radius:16px;background:#000;aspect-ratio:1}#staff .res{border:2px solid var(--hot);border-radius:16px;padding:16px;margin:12px 0;text-align:center}#staff .res.ok{border-color:var(--lime);background:var(--lime);color:var(--lime-ink)}";document.head.appendChild(css);
 window.__cpbCard=function(id){var r=byId[id];if(!r)return"";return'<div style="display:flex;gap:12px;align-items:center;text-align:left;margin:0 0 10px">'+(picOf(r)?'<img alt="" src="'+h(picOf(r))+'" style="width:72px;height:84px;object-fit:cover;border-radius:12px">':'')+'<div><b>'+h(r.name||r.nick)+'</b><br>'+h(r.id)+'<br>Year of birth: '+h(r.born&&!r.bi?r.born:"not recorded")+'<br>'+(passOk(r)?"✓ Age verified":"Not yet verified")+'</div></div><button type="button" data-view-rider="'+h(r.id)+'">View rider profile</button>';};
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-view-rider]");if(!t)return;var d=document.getElementById("acctDlg");if(d)d.remove();location.hash="#app/rider/"+encodeURIComponent(t.getAttribute("data-view-rider"));});
-var APPR={},role="",q="",pick="",stream=null,timer=0,NAMES={eo:"Event organiser",tf:"Task force"};
+var SDOB={},APPR={},role="",q="",pick="",stream=null,timer=0,NAMES={eo:"Event organiser",tf:"Task force"};
 function h(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return"&#"+c.charCodeAt(0)+";";});}
 function auth(){try{return JSON.parse(sessionStorage.getItem("cpb_"+role));}catch(_){return null;}}
 function stop(){clearInterval(timer);if(stream)stream.getTracks().forEach(function(t){t.stop();});stream=null;}
@@ -4938,12 +4938,12 @@ function tf(){
   page("Check documents","<button data-s='list'>All riders</button><div class='row'>"+(picOf(r)?"<img class='p' alt='Rider photo' src='"+h(picOf(r))+"'>":"")+"<div><b>"+h(nm(r))+"</b><br>"+h(r.id)+"<br>Year of birth: "+h(r.bi?"not set":r.born||"not set")+"</div></div>"+
    (ok?"<div class='res ok'><b>AGE VERIFIED</b><br>Checked "+h(ok.on)+" by "+h(APPR[r.id]||"Admin")+"</div><button data-s='undo'>Remove verification</button>":
    !ready?"<div class='res'>Before verifying, add this rider’s "+[picOf(r)?"":"photo",r.born&&!r.bi?"":"year of birth"].filter(Boolean).join(" and ")+".</div>":
-   "<label><input type='checkbox' data-c>I have seen the MyKid or birth certificate</label><label><input type='checkbox' data-c>Name and photo match this rider</label><label><input type='checkbox' data-c>Year of birth on the document is "+h(r.born)+"</label><input data-who placeholder='Approved by: type your full name' maxlength='40' autocomplete='off'><button class='go' data-s='ok' disabled>Approve rider</button>"));
+   "<label><input type='checkbox' data-c>I have seen the MyKid or birth certificate</label><label><input type='checkbox' data-c>Name and photo match this rider</label><label><input type='checkbox' data-c>Date of birth matches the document</label><label style='display:block'>Date of birth<input type='date' data-dob value='"+h(SDOB[r.id]||"")+"'></label><input data-who placeholder='Approved by: type your full name' maxlength='40' autocomplete='off'><button class='go' data-s='ok' disabled>Approve rider</button>"));
 }
 function save(on){
   var r=byId[pick],d=new Date();
   var f=box.querySelector("[data-who]"),who=f?f.value.trim():"";
-  mrCall({action:"verify",auth:Object.assign({},auth(),{name:who}),rid:r.id,ok:on,born:String(r.born||""),pic:picOf(r),on:d.toLocaleDateString("en-CA")}).then(function(j){if(!j.ok)throw new Error(j.error);APPR[r.id]=on?who:"";return mrPull();}).then(tf).catch(function(e){err(mrErr(e));});
+  mrCall({action:"verify",auth:Object.assign({},auth(),{name:who}),rid:r.id,ok:on,dob:on?box.querySelector("[data-dob]").value:"",born:String(r.born||""),pic:picOf(r),on:d.toLocaleDateString("en-CA")}).then(function(j){if(!j.ok)throw new Error(j.error);APPR[r.id]=on?who:"";return mrPull();}).then(tf).catch(function(e){err(mrErr(e));});
 }
 function eo(){stop();page("Scan rider passport","<video playsinline muted></video><button class='go' data-s='cam'>Start scanner</button><p>Point the camera at the QR code on the rider’s passport.</p>");}
 function cam(){
@@ -4968,18 +4968,20 @@ function check(text){
     return mrPull().then(function(){var r=byId[id],v=r&&passOk(r);result(!!v,v?"✓ Age verified":"Not verified",v?"Live code, checked "+new Date().toLocaleTimeString():"Send this rider to the task force.",r);});
   }).catch(function(e){result(false,"Could not check",h(mrErr(e)));});
 }
-function open(){if(!auth())login();else if(role==="tf"){if(typeof rosterPull==="function"){rosterPull(true);setTimeout(function(){var w=box.querySelector("[data-who]");if(role==="tf"&&!(w&&w.value)&&!box.querySelector("[data-c]:checked"))tf();},3000);}tf();Promise.all([mrPull(),mrCall({action:"staffLogin",auth:auth()}).then(function(j){APPR=j.approvals||{};}).catch(function(){})]).then(function(){if(role==="tf"&&!pick&&!q)tf();});}else eo();}
+function open(){if(!auth())login();else if(role==="tf"){if(typeof rosterPull==="function"){rosterPull(true);setTimeout(function(){var w=box.querySelector("[data-who]");if(role==="tf"&&!(w&&w.value)&&!box.querySelector("[data-c]:checked"))tf();},3000);}tf();Promise.all([mrPull(),mrCall({action:"staffLogin",auth:auth()}).then(function(j){APPR=j.approvals||{};}).catch(function(){}),mrCall({action:"dobs",auth:auth()}).then(function(j){SDOB=j.dobs||{};}).catch(function(){})]).then(function(){if(role==="tf"&&!pick&&!q)tf();});}else eo();}
 function route(){var m=location.hash.match(/^#(eo|tf)$/);stop();role=m?m[1]:"";box.hidden=!role;pick="";q="";if(role)open();}
 box.addEventListener("submit",function(e){e.preventDefault();var a={id:role,pw:e.target.pw.value};
   mrCall({action:"staffLogin",auth:a}).then(function(j){if(!j.ok)throw new Error(j.error);sessionStorage.setItem("cpb_"+role,JSON.stringify(a));open();}).catch(function(x){err(/Unknown action/.test(x.message)?"Update riders-backend.gs and deploy a new version first.":mrErr(x));});});
 box.addEventListener("input",function(e){
   if(e.target.hasAttribute("data-q")){q=e.target.value;box.querySelector("[data-l]").innerHTML=list();}
-  else if(e.target.hasAttribute("data-c")||e.target.hasAttribute("data-who"))box.querySelector("[data-s=ok]").disabled=box.querySelectorAll("[data-c]:checked").length<3||!box.querySelector("[data-who]").value.trim();});
+  else if(e.target.hasAttribute("data-c")||e.target.hasAttribute("data-who")||e.target.hasAttribute("data-dob")){var d=box.querySelector("[data-dob]").value,bad=d&&d.slice(0,4)!==String(byId[pick].born);err(bad?"This year differs from the profile ("+byId[pick].born+"). Ask admin to fix it in Edit rider first.":"");box.querySelector("[data-s=ok]").disabled=box.querySelectorAll("[data-c]:checked").length<3||!box.querySelector("[data-who]").value.trim()||!d||bad;}});
 box.addEventListener("click",function(e){var t=e.target.closest("[data-s]");if(!t)return;var a=t.getAttribute("data-s");
   if(a==="out"){sessionStorage.removeItem("cpb_"+role);stop();login();}else if(a==="pick"){pick=t.getAttribute("data-id");tf();}else if(a==="list"){pick="";tf();}
   else if(a==="ok")save(true);else if(a==="undo"){if(confirm("Remove this rider’s verification?"))save(false);}else if(a==="cam")cam();else if(a==="again"){eo();cam();}});
 window.addEventListener("hashchange",route);setTimeout(route,0);
 })();
+var DOBS={};
+var passOpen0=passOpen;passOpen=function(id,scan){passOpen0(id,scan);if(!scan&&(ADMIN||isOwnRider(id)))mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);passDraw();}).catch(function(){});};
 var PASSTOK=null,PASSTICK=0,PASSSCAN="";
 function passUrl(id,code){var site=/^https?:$/.test(location.protocol)?location.origin+location.pathname:"https://pushbikeleaguemys.pages.dev/";return site+"#app/rider/"+encodeURIComponent(id)+"/passport/"+code;}
 function passQr(text){try{var q=qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:8,scalable:true});}catch(_){return"";}}
@@ -5010,16 +5012,26 @@ function passNew(){
     },250);
   }).catch(function(e){if(PASSID!==id)return;PASSTOK={err:/Unknown action/.test(e.message)?"Update the rider script first":mrErr(e)};passTokDraw();});
 }
+var DOBASK={};
+function profileDob(){
+  var b=document.querySelector("#view .psopen");if(!b)return;
+  var id=b.getAttribute("data-id"),r=byId[id],old=document.querySelector("#view .pdob");
+  if(!r||!(ADMIN||isOwnRider(id))){if(old)old.remove();return;}
+  var d=DOBS[id]||r.dob;
+  if(d){if(!old)b.insertAdjacentHTML("beforebegin",'<p class="pdob" style="margin:0 0 10px;font-weight:700">Date of birth: '+esc(fmtDate(d))+'</p>');return;}
+  if(DOBASK[id])return;DOBASK[id]=1;
+  mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);profileDob();}).catch(function(){delete DOBASK[id];});
+}
 function passBadges(){
   Array.prototype.forEach.call(document.querySelectorAll("#view [data-r]"),function(el){
     var b=el.querySelector("b");if(!b||el.querySelector(".pvb")||!passOk(byId[el.getAttribute("data-r")]))return;
     if(el.querySelector(".mid b"))b=el.querySelector(".mid b");b.insertAdjacentHTML("beforeend",PASSMARK);
   });
 }
-var passRender0=render;render=function(){passRender0();passBadges();};
+var passRender0=render;render=function(){passRender0();passBadges();profileDob();};
 function passDob(r){
   var mine=ADMIN||isOwnRider(r.id);
-  if(mine&&r.dob)return["Date of birth",fmtDate(r.dob)];
+  var d=DOBS[r.id]||r.dob;if(mine&&d)return["Date of birth",fmtDate(d)];
   return["Year of birth",r.born?r.born+(r.bi?" (estimated)":""):"Not recorded"];
 }
 function passHtml(id){
