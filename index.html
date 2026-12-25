@@ -3788,6 +3788,7 @@ function riderForm(id){
    +'<p class="note" style="margin:6px 0 0">Tip: a PNG with a transparent background looks best on the podium.</p>'
    +fld("Rider ID","f_id",r.id,'readonly')+fld("Nickname (shown in the app)","f_nick",r.nick)+fld("Full name","f_name",r.name)
    +fld("Bib number","f_bib",r.bib==null?"":r.bib,'inputmode="numeric"')
+   +dobField("f_dob",id,false)
    +fld("Year of birth (e.g. 2019)"+(r.bi?" – estimated, please confirm":""),"f_born",r.born==null?"":r.born,'inputmode="numeric" maxlength="4"')
    +'<label class="fl"><span>Birth month (for month-based races)</span><select id="f_bm"><option value="">Not set</option>'+MN.map(function(m,i){return'<option value="'+(i+1)+'"'+(r.bm===i+1?" selected":"")+'>'+m+'</option>';}).join("")+'</select></label>'
    +'<label class="fl"><span>Gender</span><select id="f_g"><option'+(r.g==="Male"?" selected":"")+'>Male</option><option'+(r.g==="Female"?" selected":"")+'>Female</option><option value=""'+(!r.g?" selected":"")+'>Not set</option></select></label>'
@@ -3864,6 +3865,7 @@ document.addEventListener("click",function(e){
     var bib=parseInt($("f_bib").value,10),ex=a.dataset.id,r=ex?byId[ex]:{id:$("f_id").value};
     var bn=parseInt($("f_born").value,10),bmm=parseInt($("f_bm").value,10);
     if(!isNaN(bn)&&(bn<2000||bn>2035)){toast("Enter a valid year of birth");return;}
+    var fd=$("f_dob").value;if(fd&&+fd.slice(0,4)!==bn){toast("Date of birth and year of birth do not match");return;}
     if(isNaN(bn)){delete r.born;}else{if(r.born!==bn)delete r.bi;r.born=bn;if(!ex||byId[ex].born===bn)delete r.bi;}
     if(isNaN(bmm))delete r.bm;else r.bm=bmm;
     r.nick=nick;r.name=$("f_name").value.trim()||nick;r.bib=isNaN(bib)?null:bib;r.g=$("f_g").value;
@@ -4802,6 +4804,7 @@ function mrEditForm(id){
    +'<div class="phrow"><div class="phbox" id="mr_pp">'+photoBox(r)+'</div><div><label class="btn s" style="display:block;text-align:center">Change photo<input type="file" id="mr_pf" accept="image/*" hidden></label><button type="button" class="btn s" data-act="mr-nophoto" style="margin-top:8px">Remove my upload</button></div></div>'
    +fld("Nickname (shown in the app)","mr_nick",r.nick,'maxlength="40"')+fld("Full name","mr_name",r.name,'maxlength="80"')
    +fld("Bib number","mr_bib",r.bib==null?"":r.bib,'inputmode="numeric" maxlength="4"')
+   +dobField("mr_dob",id,!!passOk(r))
    +fld("Year of birth"+(r.bi?" (estimated, please confirm)":""),"mr_born",r.born==null?"":r.born,'inputmode="numeric" maxlength="4"')
    +mrSel("Birth month","mr_bm",mrMonths(),r.bm||"")
    +mrSel("Gender","mr_g",[["","Not set"],["Male","Male"],["Female","Female"]],r.g||"")
@@ -4818,14 +4821,16 @@ function mrSave(btn){
   if(!nick)return err("Please enter a nickname.");
   if(bib&&!/^\d{1,4}$/.test(bib))return err("Bib number must be digits only.");
   if(born&&!(/^\d{4}$/.test(born)&&+born>=yr-18&&+born<=yr-1))return err("Enter a year of birth between "+(yr-18)+" and "+(yr-1)+".");
+  var dob=dobChanged("mr_dob",id);if(dob&&dob.slice(0,4)!==born)return err("Date of birth and year of birth do not match.");
   var measure=DETFIELDS.length?{}:((MR.priv[id]&&MR.priv[id].measure)||{});DETFIELDS.forEach(function(k,i){measure[k]=v("mr_d"+i);});
   var body={action:"saveProfile",rid:id,rec:{nick:nick,name:v("mr_name")||nick,bib:bib,born:born,bm:v("mr_bm"),g:v("mr_g")},priv:{pname:v("mr_pname"),phone:v("mr_phone"),measure:measure}};
+  if(dob)body.dob=dob;
   if(mrPhoto)body.photo=mrPhoto;else if(mrNoPhoto)body.removePhoto=true;
   btn.disabled=true;btn.textContent="Saving…";
   mrWithAuth(body).then(function(){
     MR.priv[id]=body.priv;closeModal();
     if(body.removePhoto){var p=MR.profiles[id];if(p){delete p.photo;delete p.photoTs;}}
-    return mrPull().then(function(){mrRefreshViews();toast("Saved");});
+    return mrPull().then(function(){mrRefreshViews();toast("Saved");if(dob)dobConfirm(id,dob,false);});
   }).catch(function(e){btn.disabled=false;btn.textContent="Save changes";err(mrErr(e));});
 }
 
@@ -5047,7 +5052,6 @@ function passHtml(id){
    +'<ul>'+tick("Identity confirmed")+tick("Date of birth verified")+tick("Age group approved")+'</ul>'
    +(v?'<div class="note">Checked '+esc(fmtDate(v.on))+' · valid until 31 Dec '+(Number(v.on.slice(0,4))+1)+'</div>':'<div class="note">The organiser has not checked this rider’s age yet.</div>')+'</div>'
    +'<div id="psqw">'+passQrHtml()+'</div>';
-  if(ADMIN&&mrLive()&&!DOBS[r.id]&&!r.dob)h+='<label class="fl"><span>Date of birth (from MyKid or birth certificate)</span><input type="date" id="psdob" value="'+esc(PASSDOB[r.id]||"")+'"></label>'+(v?'<button type="button" class="btn" data-pass="savedob">'+(PASSBUSY?'Please wait…':'Save date of birth')+'</button>':'');
   if(ADMIN&&mrLive())h+=v?'<button type="button" class="btn s" data-pass="unverify">Remove verification</button>':'<button type="button" class="btn" data-pass="verify">'+(PASSBUSY?'Please wait…':'Verify age')+'</button>';
   return h+'</div>';
 }
@@ -5088,15 +5092,9 @@ function passSet(on){
     if(!picOf(r)){toast("Add the rider’s photo first");return;}
     if(!confirm("Confirm you have checked "+(r.name||r.nick)+"’s MyKid or birth certificate: identity, date of birth and age group ("+r.born+")?"))return;
   }else if(!confirm("Remove this rider’s age verification?"))return;
-  var dob=on?PASSDOB[r.id]||DOBS[r.id]||r.dob||"":"";
-  if(on&&!dob){toast("Enter the rider’s date of birth first");return;}
-  if(on&&dob.slice(0,4)!==String(r.born)){toast("The date of birth year differs from "+r.born+". Check Edit rider.");return;}
   PASSBUSY=true;passDraw();
   var n=new Date(),today=n.getFullYear()+"-"+("0"+(n.getMonth()+1)).slice(-2)+"-"+("0"+n.getDate()).slice(-2);
-  mrWithAuth({action:"verify",rid:r.id,ok:on,dob:dob,born:String(r.born||""),pic:picOf(r),on:today},true).then(mrPull).then(function(){
-    if(!on){toast("Verification removed");return;}
-    return mrWithAuth({action:"dobs"},true).then(function(j){Object.assign(DOBS,j.dobs);toast(DOBS[r.id]?"Age verified, date of birth saved":"Verified, but the rider script did not save the date of birth");});
-  })
+  mrWithAuth({action:"verify",rid:r.id,ok:on,born:String(r.born||""),pic:picOf(r),on:today},true).then(mrPull).then(function(){toast(on?"Age verified":"Verification removed");})
    .catch(function(e){toast(/Unknown action/.test(e.message)?"Update the rider script first (riders-backend.gs)":mrErr(e));})
    .then(function(){PASSBUSY=false;passDraw();if(!document.querySelector("#modal.on"))render();});
 }
@@ -5104,7 +5102,7 @@ document.addEventListener("click",function(e){
   var t=e.target.closest&&e.target.closest("[data-pass]");
   if(!t){if(e.target.id==="passpop")passClose();return;}
   var a=t.getAttribute("data-pass");
-  if(a==="open")passOpen(t.getAttribute("data-id"));else if(a==="close")passClose();else if(a==="newcode")passNew();else if(a==="verify"||a==="savedob")passSet(true);else if(a==="unverify")passSet(false);
+  if(a==="open")passOpen(t.getAttribute("data-id"));else if(a==="close")passClose();else if(a==="newcode")passNew();else if(a==="verify")passSet(true);else if(a==="unverify")passSet(false);
 });
 var passProfile0=viewProfile;
 viewProfile=function(id){
@@ -5113,8 +5111,23 @@ viewProfile=function(id){
   return h.replace('<div class="kv k5">','<button type="button" class="psopen'+(passOk(byId[id])?' ok':'')+'" data-pass="open" data-id="'+esc(id)+'"><span>🪪 Rider Passport</span><b>'+(passOk(byId[id])?'✓ Age verified':'Not yet verified')+' ›</b></button><div class="kv k5">');
 };
 
-var PASSDOB={};
-document.addEventListener("input",function(e){if(e.target.id==="psdob")PASSDOB[PASSID]=e.target.value;});
+/* ---- date of birth in Edit rider ---- */
+function dobNow(id){var r=id&&byId[id];return r?DOBS[id]||r.dob||"":"";}
+function dobField(field,id,locked){
+  if(id&&!dobNow(id))mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);var e=$(field);if(e&&!e.value)e.value=dobNow(id);}).catch(function(){});
+  return'<label class="fl"><span>Date of birth'+(locked?" (age verified, only the organiser can change it)":"")+'</span><input type="date" id="'+field+'" value="'+esc(dobNow(id))+'"'+(locked?" disabled":"")+'></label>';
+}
+function dobChanged(field,id){var e=$(field);return e&&!e.disabled&&e.value&&e.value!==dobNow(id)?e.value:"";}
+/* read it back, so a rider script that ignores the date is not mistaken for a save */
+function dobConfirm(id,dob,asAdmin){
+  mrWithAuth({action:"dobs"},asAdmin).then(function(j){
+    if((j.dobs||{})[id]===dob){DOBS[id]=dob;render();}else toast("Date of birth was not saved. The rider script needs an update.");
+  }).catch(function(){toast("Could not confirm the date of birth was saved");});
+}
+document.addEventListener("change",function(e){
+  var t=e.target;if((t.id!=="f_dob"&&t.id!=="mr_dob")||!t.value)return;
+  var pre=t.id.slice(0,-3);$(pre+"born").value=t.value.slice(0,4);$(pre+"bm").value=String(+t.value.slice(5,7));
+});
 
 /* ---- admin review queue ---- */
 function mrQueueRefresh(btn){
@@ -5200,12 +5213,14 @@ document.addEventListener("click",function(e){
 /* keep a shared profile in step when the admin edits the same rider (runs before the normal save) */
 document.addEventListener("click",function(e){
   var a=e.target.closest&&e.target.closest('[data-act="save-rider"]');if(!a||!ADMIN)return;
-  var id=a.dataset.id,p=id&&MR.profiles[id];if(!p||!$("f_nick").value.trim())return;
+  var id=a.dataset.id,p=id&&MR.profiles[id];if(!id||(!p&&!dobChanged("f_dob",id))||!$("f_nick").value.trim())return;p=p||{};
   var born=$("f_born").value.trim();if(born&&!(+born>=2000&&+born<=2035))return;
+  var dob=dobChanged("f_dob",id);if(dob&&dob.slice(0,4)!==born)return;
   var v=function(i){return $(i).value.trim();},rec={nick:v("f_nick"),name:v("f_name")||v("f_nick"),bib:v("f_bib"),born:born,bm:v("f_bm"),g:v("f_g")};
   Object.assign(p,rec);
   var body={action:"saveProfile",rid:id,rec:rec};if(editPic!==undefined){body.removePhoto=true;delete p.photo;delete p.photoTs;}
-  mrWithAuth(body,true).catch(function(x){toast(mrErr(x));});
+  if(dob)body.dob=dob;
+  mrWithAuth(body,true).then(function(){if(dob)dobConfirm(id,dob,true);}).catch(function(x){toast(mrErr(x));});
 },true);
 document.addEventListener("input",function(e){if(e.target.id&&e.target.id.indexOf("ms_")===0)mrPreview();});
 document.addEventListener("change",function(e){
