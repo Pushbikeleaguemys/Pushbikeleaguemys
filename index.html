@@ -6104,7 +6104,7 @@ window.__cpbAddSibling=function(){openAcct();var k=document.getElementById("akid
 function evaluate(u){
   if(!u){CU=null;setState(null,"guest");return Promise.resolve();}
   CU=u;
-  if(isRider(u)){setState(u,"member");return Promise.resolve();}
+  if(isRider(u)){setState(u,"member");return u.getIdToken().then(function(tk){return dbPost({action:"mystatus",idToken:tk});}).then(function(r){var rl=(r&&Array.isArray(r.riders)?r.riders:[]).filter(function(x){return x&&x.riderId;});if(rl.length>1&&CU===u)setState(u,"member",{riders:rl});}).catch(function(){});}
   return u.reload().catch(function(){}).then(function(){
     if(!u.emailVerified){setState(u,"unverified");return;}
     return u.getIdToken(true).then(function(tk){
@@ -6136,7 +6136,7 @@ function openAcct(){
    +mine.map(function(x){return window.__cpbCard?window.__cpbCard(x.id):"";}).join("")
    +(window.__cpbMR&&window.__cpbMR.on()?mine.map(function(x){return'<button type="button" class="p" data-mr="edit" data-id="'+e2(x.id)+'">Edit '+e2(x.nick)+'\u2019s profile</button>';}).join("")
    +(mine.length?'<button type="button" data-mr="submit" data-id="'+e2(mine[0].id)+'">Submit race result</button><button type="button" data-mr="list">My submissions</button><hr>':''):'')
-   +((!isRider({email:U.email})&&(U.state==="member"||U.state==="pending"))?'<button type="button" id="akid0" style="border:1px dashed var(--lime);background:transparent;color:var(--lime)">+ Add another rider (brother / sister)</button><form id="akf" hidden><label>Rider name<input name="rname" placeholder="Full name as on race entry" required></label><label>Nickname<input name="nick" placeholder="e.g. Speedy"></label><label>Team<select name="team" required>'+TEAM_OPTS+'</select></label><label>Date of birth<input name="dob" type="date" required></label><label>Bib no.<input name="bib" inputmode="numeric" placeholder="e.g. 27"></label><div class="msg" id="akm"></div><button class="p" type="submit">Submit rider for approval</button></form>':'')
+   +((U.state==="member"||U.state==="pending")?'<button type="button" id="akid0" style="border:1px dashed var(--lime);background:transparent;color:var(--lime)">+ Add another rider (brother / sister)</button><form id="akf" hidden><label>Rider name<input name="rname" placeholder="Full name as on race entry" required></label><label>Nickname<input name="nick" placeholder="e.g. Speedy"></label><label>Team<select name="team" required>'+TEAM_OPTS+'</select></label><label>Date of birth<input name="dob" type="date" required></label><label>Bib no.<input name="bib" inputmode="numeric" placeholder="e.g. 27"></label>'+(isRider({email:U.email})?'<label>Parent name<input name="pname" required></label><label>Parent phone (WhatsApp)<input name="phone" type="tel" inputmode="tel" required></label>':'')+'<div class="msg" id="akm"></div><button class="p" type="submit">Submit rider for approval</button></form>':'')
    +'<hr>'
    +'<form id="pwf"><label>Current password<input type="password" name="cur" autocomplete="current-password" required></label><label>New password <small>(min 6)</small><input type="password" name="n1" autocomplete="new-password" minlength="6" required></label><label>Confirm new password<input type="password" name="n2" autocomplete="new-password" required></label><div class="msg" id="pwm"></div><button class="p" type="submit">Change password</button></form>'
    +'<button type="button" id="aout">Log out</button><button type="button" id="aclose">Close</button></div>';
@@ -6146,7 +6146,7 @@ function openAcct(){
     kf.addEventListener("submit",function(e){e.preventDefault();var km=d.querySelector("#akm"),el=kf.elements,code=el.team.value;km.className="msg";km.textContent="";
       if(!TEAMS[code]){km.textContent="Please choose a team.";return;}
       var b=kf.querySelector(".p");b.disabled=true;b.textContent="Please wait\u2026";
-      var rider={riderName:el.rname.value.trim(),nickname:el.nick.value.trim(),team:TEAMS[code],teamCode:code,dob:el.dob.value,bib:el.bib.value.trim()};
+      var rider={riderName:el.rname.value.trim(),nickname:el.nick.value.trim(),team:TEAMS[code],teamCode:code,dob:el.dob.value,bib:el.bib.value.trim()};if(el.pname){rider.parentName=el.pname.value.trim();rider.phone=el.phone.value.trim();}
       fb().then(function(x){return x.auth.currentUser.getIdToken();}).then(function(tk){return dbPost({action:"addrider",idToken:tk,rider:rider});})
        .then(function(){km.className="msg ok";km.textContent="Sent. "+rider.riderName+" will appear after the organiser approves.";kf.reset();})
        .catch(function(er){km.textContent=/unknown|bad/i.test(er&&er.message||"")?"The server needs the latest update. Please tell the organiser.":((er&&er.message)||"Could not add rider");})
