@@ -5025,7 +5025,7 @@ function profileDob(){
   var id=b.getAttribute("data-id"),r=byId[id],old=document.querySelector("#view .pdob");
   if(!r||!(ADMIN||isOwnRider(id))){if(old)old.remove();return;}
   var d=DOBS[id]||r.dob;
-  if(d){if(!old)b.insertAdjacentHTML("beforebegin",'<p class="pdob" style="margin:0 0 10px;font-weight:700">Date of birth: '+esc(fmtDate(d))+'</p>');return;}
+  if(d){if(old)old.textContent="Date of birth: "+fmtDate(d);else b.insertAdjacentHTML("beforebegin",'<p class="pdob" style="margin:0 0 10px;font-weight:700">Date of birth: '+esc(fmtDate(d))+'</p>');}
   if(DOBASK[id])return;DOBASK[id]=1;
   mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);profileDob();}).catch(function(){delete DOBASK[id];});
 }
@@ -5116,10 +5116,10 @@ viewProfile=function(id){
 /* ---- date of birth in Edit rider ---- */
 function dobNow(id){var r=id&&byId[id];return r?DOBS[id]||r.dob||"":"";}
 function dobField(field,id,locked){
-  if(id&&!dobNow(id))mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);var e=$(field);if(e&&!e.value)e.value=dobNow(id);}).catch(function(){});
+  var shown=dobNow(id);if(id)mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);var e=$(field);if(e&&!e.dataset.picked&&e.value===shown)e.value=dobNow(id);}).catch(function(){});
   return'<label class="fl"><span>Date of birth'+(locked?" (age verified, only the organiser can change it)":"")+'</span><input type="date" id="'+field+'" value="'+esc(dobNow(id))+'"'+(locked?" disabled":"")+'></label>';
 }
-function dobChanged(field,id){var e=$(field);return e&&!e.disabled&&e.value&&e.value!==dobNow(id)?e.value:"";}
+function dobChanged(field,id){var e=$(field);return e&&!e.disabled&&e.value&&e.dataset.picked?e.value:"";}
 /* read it back, so a rider script that ignores the date is not mistaken for a save */
 function dobConfirm(id,dob,asAdmin){
   mrWithAuth({action:"dobs"},asAdmin).then(function(j){
@@ -5128,7 +5128,7 @@ function dobConfirm(id,dob,asAdmin){
 }
 document.addEventListener("change",function(e){
   var t=e.target;if((t.id!=="f_dob"&&t.id!=="mr_dob")||!t.value)return;
-  var pre=t.id.slice(0,-3);$(pre+"born").value=t.value.slice(0,4);$(pre+"bm").value=String(+t.value.slice(5,7));
+  t.dataset.picked="1";var pre=t.id.slice(0,-3);$(pre+"born").value=t.value.slice(0,4);$(pre+"bm").value=String(+t.value.slice(5,7));
 });
 
 /* ---- admin review queue ---- */
