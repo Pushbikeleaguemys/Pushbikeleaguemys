@@ -4987,7 +4987,8 @@ box.addEventListener("click",function(e){var t=e.target.closest("[data-s]");if(!
 window.addEventListener("hashchange",route);setTimeout(route,0);
 })();
 var DOBS={};
-var passOpen0=passOpen;passOpen=function(id,scan){passOpen0(id,scan);if(!scan&&(ADMIN||isOwnRider(id)))mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);passDraw();}).catch(function(){});};
+var DOBSTAT={};
+var passOpen0=passOpen;passOpen=function(id,scan){var ask=!scan&&(ADMIN||isOwnRider(id));if(ask)DOBSTAT[id]="load";passOpen0(id,scan);if(ask)mrWithAuth({action:"dobs"},ADMIN).then(function(j){Object.assign(DOBS,j.dobs);DOBSTAT[id]="";passDraw();}).catch(function(x){DOBSTAT[id]="err";passDraw();toast(mrErr(x));});};
 var PASSTOK=null,PASSTICK=0,PASSSCAN="";
 function passUrl(id,code){var site=/^https?:$/.test(location.protocol)?location.origin+location.pathname:"https://pushbikeleaguemys.pages.dev/";return site+"#app/rider/"+encodeURIComponent(id)+"/passport/"+code;}
 function passQr(text){try{var q=qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:8,scalable:true});}catch(_){return"";}}
@@ -5037,7 +5038,7 @@ function passBadges(){
 var passRender0=render;render=function(){passRender0();passBadges();profileDob();};
 function passDob(r){
   var mine=ADMIN||isOwnRider(r.id);
-  var d=DOBS[r.id]||r.dob;if(mine&&d)return["Date of birth",fmtDate(d)];
+  var d=DOBS[r.id]||r.dob;if(mine)return["Date of birth",d?fmtDate(d):DOBSTAT[r.id]==="load"?"Loading…":DOBSTAT[r.id]==="err"?"Could not load":"Not added yet"];
   return["Year of birth",r.born?r.born+(r.bi?" (estimated)":""):"Not recorded"];
 }
 function passHtml(id){
