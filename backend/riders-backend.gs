@@ -213,6 +213,16 @@ function adminReview_(b) {
   var r = find_(b.sid), d = json_(r.data);
   if (b.decision !== "approved" && b.decision !== "rejected") throw new Error("Bad decision");
   if (b.place !== undefined) d.place = text_(b.place, 3);
+  var e = b.edit;
+  if (e) {   // admin edits a result from the rider profile
+    var rid = text_(e.rid, 12).toUpperCase(), event = text_(e.event, 120), cat = text_(e.cat, 60), date = text_(e.date, 10);
+    if (!rid || !event || !cat) throw new Error("Rider, event and category are required");
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Check the race date");
+    r.rid = rid; d.event = event; d.cat = cat; d.date = date;
+    d.finish = text_(e.finish, 30); d.lvl = e.lvl === "novice" ? "novice" : "std";
+    d.country = text_(e.country, 40) || "Malaysia"; d.ovs = d.country.toLowerCase() !== "malaysia";
+    if (e.open !== undefined) { d.open = !!e.open; d.grp = text_(e.grp, 4); d.half = Number(e.half) || 0; }
+  }
   d.reason = b.decision === "rejected" ? text_(b.reason, 200) : "";
   r.data = JSON.stringify(d); r.status = b.decision; r.reviewedAt = Date.now();
   put_("submissions", S_HEAD, r);

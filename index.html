@@ -5216,6 +5216,55 @@ viewAdmin=function(){if(!mrOn())return mrViewAdmin0();if(!MR.qLoaded)setTimeout(
 var mrResItem0=resItem;
 resItem=function(x,sr){var h=mrResItem0(x,sr);return x.sub?h.replace(/<button type="button" class="ebtn" data-act="edit-res"[^>]*>Edit<\/button>/,""):h;};
 
+/* ---- admin: edit / delete any result from the rider profile ---- */
+var admResItem0=resItem;
+resItem=function(x,sr){
+  var h=admResItem0(x,sr);if(!ADMIN||sr)return h;
+  h=h.replace(/<button type="button" class="ebtn" data-act="edit-res"[^>]*>Edit<\/button>/,"");
+  var d=' type="button" class="ebtn" data-row="'+esc(x.row)+'"';
+  return h.replace('class="fi"','class="fi" style="flex-wrap:wrap"').replace('<div><div class="t">','<div style="flex:1;min-width:0"><div class="t">').replace(/<\/div>$/,'<span style="flex-basis:100%;display:flex;gap:8px;justify-content:flex-end"><button'+d+' data-adm="edit">✏️ Edit</button><button'+d+' data-adm="del" style="color:#ff8a80">🗑 Delete</button></span></div>');
+};
+function admSub(row){return MR.results.filter(function(s){return"s_"+s.sid===row;})[0];}
+function admSaveSub(row){
+  var s=admSub(row);if(!s)return;
+  var ev=$("r_event").value.trim().replace(/\s+/g," ");if(!ev){toast("Enter the event name");return;}
+  var cat=$("r_cat").value.trim(),d=derive(cat,$("r_raw").value,$("r_country").value,$("r_date").value,$("r_mode").value);
+  var e={rid:$("r_rid").value,event:ev,date:$("r_date").value,cat:cat,place:d.place==null?"":d.place,finish:d.place?"":d.status,lvl:d.lvl,ovs:d.ovs,country:d.country};
+  if(cat!==String(s.cat).trim()){e.grp=d.grp;e.half=d.half;e.open=d.grp==null;}
+  closeModal();
+  mrWithAuth({action:"adminReview",sid:s.sid,decision:"approved",place:e.place,edit:e},true).then(mrPull).then(mrQueueLoad).then(function(){
+    mrRefreshViews();
+    var n=admSub(row),ok=n&&["rid","event","date","cat","place"].every(function(k){return String(n[k])===String(e[k]);});
+    toast(ok?"Result saved":"Not fully saved: the rider server script needs the edit update");
+  }).catch(function(err){toast(mrErr(err));});
+}
+document.addEventListener("click",function(ev){
+  if(!ADMIN)return;
+  var b=ev.target.closest("[data-adm]");
+  if(b){
+    ev.stopImmediatePropagation();
+    var row=b.dataset.row,sub=row.indexOf("s_")===0;
+    if(b.dataset.adm==="del"){
+      if(!confirm("Delete this race result? The points will be removed."))return;
+      if(sub){mrReview(row.slice(2),"rejected",{reason:"Removed by admin"});return;}
+      D.results=D.results.filter(function(y){return String(y.row)!==row;});save();rerender();toast("Result deleted");return;
+    }
+    resForm(sub?row:Number(row));
+    if(sub){
+      var x=RES.filter(function(r){return r.row===row;})[0];
+      $("r_raw").value=x.place?"P"+x.place+(x.lvl==="novice"?" NOVICE":""):x.status;
+      var all=$("r_all");if(all)all.closest("label").remove();
+      resPreview();
+    }
+    return;
+  }
+  var a=ev.target.closest('[data-act="save-res"],[data-act="del-res"]');
+  if(!a||String(a.dataset.row).indexOf("s_")!==0)return;
+  ev.stopImmediatePropagation();
+  if(a.dataset.act==="save-res")admSaveSub(a.dataset.row);
+  else if(confirm("Delete this race result? The points will be removed.")){closeModal();mrReview(a.dataset.row.slice(2),"rejected",{reason:"Removed by admin"});}
+},true);
+
 var mrViewProfile0=viewProfile;
 viewProfile=function(id){
   var h=mrViewProfile0(id);
