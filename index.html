@@ -3597,11 +3597,13 @@ setTimeout(otPull,600);setInterval(otPull,60000);document.addEventListener("visi
 /* ---- Admin tab: new sign-ups waiting for approval (list + approve / reject, badge and alert) ---- */
 var REG={rows:[],loaded:false,loading:false,err:"",seen:-1,filter:"Pending",busy:{},timer:null};
 function regApiOk(){return /^https:\/\//.test(window.__cpbDB||"");}
+/* A date of birth sent as a UTC timestamp (21 Mar 16:00Z) means the local day (22 Mar) */
+window.__cpbDob=function(k,v){return k==="dob"&&/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v)?new Date(Date.parse(v)+432e5).toISOString().slice(0,10):v;};
 function regCall(action,extra){
   var b={action:action,auth:{id:AUTH_ID,pw:ADMIN_PW}};for(var k in extra)b[k]=extra[k];
   return fetch(window.__cpbDB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b)})
-    .then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json();})
-    .then(function(j){if(!j||j.error)throw new Error((j&&j.error)||"no answer");return j;});
+    .then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();})
+    .then(function(t){var j=JSON.parse(t,window.__cpbDob);if(!j||j.error)throw new Error((j&&j.error)||"no answer");return j;});
 }
 function regPending(){return REG.rows.filter(function(x){return x.status==="Pending";}).length;}
 function regLoad(){
@@ -4016,7 +4018,7 @@ function mkFind(id){for(var i=0;i<SHARED.length;i++)if(SHARED[i].id===id)return 
 function mkCan(x){return ADMIN||mkIsOwn(x.id);}
 function mkToken(){var t="";try{t=localStorage.getItem("cpb_mk_token")||"";if(!t){t=Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem("cpb_mk_token",t);}}catch(_){t="anon"+Date.now();}return t;}
 function adminKey(){var k="";try{k=localStorage.getItem("cpb_akey")||"";if(!k){k=prompt("Enter the marketplace admin key (ADMIN_KEY in your Google script)")||"";if(k)localStorage.setItem("cpb_akey",k);}}catch(_){}return k;}
-function gPost(p,url){var ac=window.AbortController?new AbortController():null,tm,late=new Promise(function(_,no){tm=setTimeout(function(){no(new Error("timeout"));if(ac)ac.abort();},60000);});var req=fetch(url||MK_DB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),signal:ac?ac.signal:undefined}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json();}).then(function(j){if(j&&j.error){if(j.error==="forbidden"){try{localStorage.removeItem(url?"cpb_akey_ev":"cpb_akey");}catch(_){}}throw new Error(j.error);}return j;});return Promise.race([req,late]).then(function(j){clearTimeout(tm);return j;},function(e){clearTimeout(tm);throw e;});}
+function gPost(p,url){var ac=window.AbortController?new AbortController():null,tm,late=new Promise(function(_,no){tm=setTimeout(function(){no(new Error("timeout"));if(ac)ac.abort();},60000);});var req=fetch(url||MK_DB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),signal:ac?ac.signal:undefined}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();}).then(function(t){var j=JSON.parse(t,window.__cpbDob);if(j&&j.error){if(j.error==="forbidden"){try{localStorage.removeItem(url?"cpb_akey_ev":"cpb_akey");}catch(_){}}throw new Error(j.error);}return j;});return Promise.race([req,late]).then(function(j){clearTimeout(tm);return j;},function(e){clearTimeout(tm);throw e;});}
 function mkUpPhotos(arr,url,key,onStep){var out=[],ch=Promise.resolve();(arr||[]).forEach(function(u){ch=ch.then(function(){if(String(u).indexOf("data:")!==0){out.push(u);return;}if(onStep)onStep(out.length+1,arr.length);return gPost({action:"upload",data:u,token:mkToken(),key:key||""},url).then(function(j){if(!j||!j.url)throw new Error("photo was not saved by the server");arr[out.length]=j.url;out.push(j.url);});});});return ch.then(function(){return out;});}
 function gApi(kind,method,id,body){
   var U=gUrl(kind),sep=(U!==MK_DB);
@@ -5223,6 +5225,15 @@ viewProfile=function(id){
   if(ADMIN||!mrOn()||!isOwnRider(id))return h;
   return h.replace('<button class="back" id="back" type="button">‹ Back</button>','<div class="admrow"><button class="back" id="back" type="button">‹ Back</button><span><button type="button" class="ebtn" data-act="mr-edit" data-id="'+esc(id)+'">Edit my rider</button><button type="button" class="ebtn" data-act="ms-open" data-id="'+esc(id)+'">+ Submit result</button></span></div>');
 };
+/* ---- parent: add a brother / sister from their own rider profile ---- */
+var sibViewProfile0=viewProfile;
+viewProfile=function(id){
+  var h=sibViewProfile0(id),U=window.__cpbUser;
+  if(ADMIN||COACH||!U||!isOwnRider(id)||(U.state!=="member"&&U.state!=="pending")||/@rider\.pushbikeleague\.my$/i.test(U.email||""))return h;
+  return h.replace('<div class="kv k5">','<button type="button" class="btn s" style="margin:8px 0" data-sib="1">+ Add another rider (brother / sister)</button><div class="kv k5">');
+};
+document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest("[data-sib]")&&window.__cpbAddSibling)window.__cpbAddSibling();});
+
 var mrDetails0=detailsHtml;
 detailsHtml=function(id){
   var m=MR.priv[id]&&MR.priv[id].measure;if(!m||!DETAILS)return mrDetails0(id);
@@ -6014,7 +6025,7 @@ function fmsg(e){var c=(e&&e.code)||"";
   return"Something went wrong ("+(c||e&&e.message||"unknown")+").";}
 function setErr(k,m){var n=root.querySelector('[data-err="'+k+'"]');if(n)n.textContent=m||"";}
 function dbPost(p){var url=window.__cpbDB;if(!/^https:\/\//.test(url||""))return Promise.reject(new Error("no backend"));
-  return fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json();}).then(function(j){if(j&&j.error)throw new Error(j.error);return j;});}
+  return fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();}).then(function(t){var j=JSON.parse(t,window.__cpbDob);if(j&&j.error)throw new Error(j.error);return j;});}
 function pendingProfile(v){try{if(v===undefined){return JSON.parse(localStorage.getItem("cpb_pendingreg")||"null");}if(v===null)localStorage.removeItem("cpb_pendingreg");else localStorage.setItem("cpb_pendingreg",JSON.stringify(v));}catch(_){}return null;}
 var chip=null,CU=null;
 function setState(u,st,extra){
@@ -6040,6 +6051,7 @@ function paintChip(){
   chip.textContent="";chip.appendChild(av);chip.appendChild(nm);chip.setAttribute("aria-label",label+", open my account");
 }
 window.__cpbChip=paintChip;
+window.__cpbAddSibling=function(){openAcct();var k=document.getElementById("akid0"),f=document.getElementById("akf");if(k&&f){if(f.hidden)k.click();f.scrollIntoView({block:"center"});}};
 function evaluate(u){
   if(!u){CU=null;setState(null,"guest");return Promise.resolve();}
   CU=u;
