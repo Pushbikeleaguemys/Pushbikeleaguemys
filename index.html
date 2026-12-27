@@ -3644,6 +3644,49 @@ function regRow(x){
    +(!x.verified&&x.status!=="Rejected"?(regWa(x)?'<a class="regwa" href="'+esc(regWa(x))+'" target="_blank" rel="noopener noreferrer">WhatsApp: remind to verify email</a>':'<div class="meta">No usable phone number to send a WhatsApp reminder.</div>'):'')
    +'<div class="regbtns">'+b+'</div></div>';
 }
+/* ---- Admin: riders whose email is not verified + resend the verification email ---- */
+var RSV={busy:{},sent:{},all:false};
+function unvRows(){return REG.rows.filter(function(x){return!x.verified&&x.status!=="Rejected"&&x.email;});}
+function unvBtn(x){
+  var b=RSV.busy[x.uid],d=RSV.sent[x.uid];
+  return'<button type="button" class="btn" style="margin-top:8px" data-act="reg-resend" data-uid="'+esc(x.uid)+'"'+(b||d||RSV.all?' disabled':'')+'>'+(b?'Sending…':d?'Email sent ✓':'Resend verification email')+'</button>';
+}
+function unvHtml(){
+  var L=unvRows();
+  if(!L.length)return'<p class="note">All sign-ups have verified their email.</p>';
+  return'<details class="unv" open><summary style="cursor:pointer;font-weight:800;margin:10px 0">Email not verified ('+L.length+')</summary>'
+   +'<button type="button" class="btn s" data-act="reg-resend-all"'+(RSV.all?' disabled':'')+'>'+(RSV.all?'Sending…':'Resend to all '+L.length)+'</button>'
+   +L.map(function(x){
+     var names=[x.name||x.nick||"(no name)"].concat((Array.isArray(x.riders)?x.riders.slice(1):[]).map(function(k){return k.name||k.riderName||k.nick||"(no name)";}));
+     return'<div class="regrow"><h4>'+esc(names.join(", "))+'</h4><div class="meta">Parent: '+esc(x.parent||"-")+'<br>'+esc(x.email)+' · signed up '+esc(regDate(x.ts))+'</div>'+unvBtn(x)+'</div>';
+   }).join("")+'</details>';
+}
+function unvSend(x){
+  RSV.busy[x.uid]=1;regPaint();
+  return fetch(RIDER_DB,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"adminResend",email:x.email,auth:{id:AUTH_ID,pw:ADMIN_PW}})}).then(function(r){return r.json();}).then(function(j){
+    if(j.error)throw new Error(j.error);
+    if(j.already){x.verified=true;return"already";}
+    if(!j.sent)throw new Error("Apps Script is not updated yet");
+    RSV.sent[x.uid]=1;return"sent";
+  }).then(function(v){delete RSV.busy[x.uid];regPaint();return v;},function(er){delete RSV.busy[x.uid];regPaint();throw er;});
+}
+document.addEventListener("click",function(e){
+  var a=e.target.closest&&e.target.closest('[data-act^="reg-resend"]');if(!a||!ADMIN||!ADMIN_PW)return;
+  if(a.dataset.act==="reg-resend"){
+    var x=REG.rows.filter(function(r){return r.uid===a.dataset.uid;})[0];if(!x||RSV.busy[x.uid]||RSV.all)return;
+    unvSend(x).then(function(v){toast(v==="already"?"Already verified":"Verification email sent to "+x.email);})
+      .catch(function(er){toast("Could not send: "+er.message);});
+    return;
+  }
+  var L=unvRows().filter(function(r){return!RSV.sent[r.uid]&&!RSV.busy[r.uid];});
+  if(RSV.all)return;
+  if(!L.length){toast("Already sent to everyone on the list");return;}
+  if(!confirm("Send the verification email to "+L.length+" parent(s)?"))return;
+  RSV.all=true;var n=0;
+  L.reduce(function(p,x){return p.then(function(){return unvSend(x).then(function(v){if(v==="sent")n++;});});},Promise.resolve())
+    .then(function(){toast(n+" email(s) sent");},function(er){toast("Stopped after "+n+" email(s): "+er.message);})
+    .then(function(){RSV.all=false;regPaint();});
+});
 function regInner(){
   if(!regApiOk())return'<b>New registrations</b><p class="note">The sign-up backend is not connected in this app.</p>';
   if(!ADMIN_PW)return'<b>New registrations</b><p class="note">Log out and log in again as admin to load and approve registrations.</p><button type="button" class="btn s" data-act="logout">Log out</button>';
@@ -3654,6 +3697,7 @@ function regInner(){
   var cnt=function(s){return REG.rows.filter(function(x){return x.status===s;}).length;};
   return'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>New registrations'+(n?' <span class="regtag warn">'+n+' waiting</span>':'')+'</b><button type="button" class="pill" data-act="reg-refresh">Refresh</button></div>'
    +(n?'<p class="note">Approving gives the rider their team Rider ID and lets them in as a team member.</p>':'<p class="note">Nobody is waiting for approval.</p>')
+   +unvHtml()
    +'<div class="seg">'+["Pending","Approved","Rejected","All"].map(function(s){return pill(s+(s==="All"?"":" ("+cnt(s)+")"),f===s,'data-act="reg-filter" data-f="'+s+'"');}).join("")+'</div>'
    +(list.length?list.map(regRow).join(""):'<p class="note" style="margin:6px 0">Nothing here.</p>');
 }
