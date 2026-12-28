@@ -5952,7 +5952,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--lime);outline-offse
 <canvas class="ccv" aria-hidden="true"></canvas>
 <div class="cshade" aria-hidden="true"></div>
 <div class="cline c1"><span class="ck">Pushbike League Malaysia</span><h2>Every<br><em>race.</em></h2><p>From the first start gate to the last.</p></div>
-<div class="cline c2"><span class="ck">How points work</span><h2>Every<br><em>point.</em></h2><p>10 for 1st, 8 for 2nd, 6 for 3rd, and +5 for racing overseas.</p></div>
+<div class="cline c2"><span class="ck">How points work</span><h2>Every<br><em>point.</em></h2><p>Expert / Standard: 22 for 1st, 20 for 2nd, 18 for 3rd.<br>Novice: 10 for 1st, 8 for 2nd, 6 for 3rd.<br>Racing outside Malaysia: +5 extra per race.</p></div>
 <div class="cline c3"><span class="ck">Year-of-birth rankings</span><h2>One<br><em>league.</em></h2><p>See where your little rider stands.</p>
 <div class="ccta"><a href="#app/board" class="btn p">View pole position</a><a href="#signup" class="btn s">Sign up free</a></div></div>
 <button type="button" class="cskip">Skip intro ↓</button>
@@ -6481,7 +6481,7 @@ function draw(t){
  g.fillStyle="rgba(0,0,0,.45)";g.beginPath();g.ellipse(rx,gy-lift+2,86*s,7*s,0,0,TAU);g.fill();
  rider(rx,gy-lift-hop,s,dist,p>.23&&p<.74,sm(.87,.94,p),t);
  /* points flying to the rider */
- [["+10",.34],["+8",.43],["+6",.52],["+5",.61]].forEach(function(q,i){var u=(p-q[1]+.07)/.14;if(u<0||u>1)return;
+ [["+22",.34],["+20",.43],["+18",.52],["+5",.61]].forEach(function(q,i){var u=(p-q[1]+.07)/.14;if(u<0||u>1)return;
   var x=mix(W+50,rx+78*s,u),y=mix(gy-(230-i*12)*s,gy-150*s,u*u),a=1-sm(.8,1,u);g.globalAlpha=a;dot(x,y,29*s,i===3?HOT:LIME);g.fillStyle=i===3?INK:"#1a2300";g.font="italic 900 "+28*s+"px 'PLM Display',sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText(q[0],x,y+1);g.textBaseline="alphabetic";g.globalAlpha=1});
  champs(sm(.73,.8,p));
  /* confetti */
