@@ -446,6 +446,8 @@ header .wrap{position:relative}
 .gobtn.on,.goall{background:var(--chip,#eee);color:var(--ink,#111)}
 .gosheet .goall{width:calc(100% - 32px)}
 .goname{width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line,#ccc);background:transparent;color:inherit;font-size:16px}
+.gofam label{display:flex;gap:10px;align-items:center;margin-top:6px;padding:9px 10px;border:1px solid var(--line,#ccc);border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}
+.gofam input{width:20px;height:20px;flex:none;accent-color:#b7e000}
 .goerr{color:var(--hot,#d33);font-size:12px;margin-top:4px}
 #gopop{background:rgba(0,0,0,.35)}
 .gosheet{background:rgba(23,26,31,.55);background:color-mix(in srgb,var(--card,#171a1f) 50%,transparent);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 40px rgba(0,0,0,.4)}
@@ -4276,16 +4278,57 @@ function goLoad(){
     if(!j||!j.going)return;GOON=true;GOING=j.going;GOMINE=j.mine||{};goPaint();
   }).catch(function(){});
 }
+/* families: accounts with 2+ riders pick which of them are going (one list entry per rider, same on every phone) */
+var GOFAM={},GOFAMKEY="";
+function goFam(){
+  var U=window.__cpbUser;if(!U||isGuest())return[];var seen={},a=[];
+  (U.riders||[]).forEach(function(x){var r=x&&String(x.riderId||"").toUpperCase();if(!r||seen[r])return;seen[r]=1;a.push({rid:r,name:((byId[r]&&byId[r].nick)||x.name||r).slice(0,60),tok:"u:"+U.uid+":"+r});});
+  return a.length>1?a:[];
+}
+function goFamLoad(){
+  var F=goFam(),key=F.map(function(k){return k.tok;}).join("|");if(key===GOFAMKEY)return;
+  GOFAMKEY=key;GOFAM={};goPaint();
+  F.forEach(function(k){
+    fetch(goUrl()+"?kind=going&token="+encodeURIComponent(k.tok)+"&t="+Date.now()).then(function(r){return r.json();}).then(function(j){
+      if(key!==GOFAMKEY||!j||!j.going)return;GOON=true;GOING=j.going;
+      Object.keys(j.mine||{}).forEach(function(ev){(GOFAM[ev]=GOFAM[ev]||{})[k.rid]=1;});goPaint();
+    }).catch(function(){GOFAMKEY="";});
+  });
+}
+setInterval(goFamLoad,1500);
+function goFamInner(id,F,asking){
+  var mine=GOFAM[id]||{},on=F.filter(function(k){return mine[k.rid];});
+  if(asking)return'<div class="gofam"><div class="gonote">Who is going? Tick each rider.</div>'+F.map(function(k){return'<label><input type="checkbox" value="'+esc(k.rid)+'"'+(mine[k.rid]?' checked':'')+'><span>'+esc(k.name)+'</span></label>';}).join("")
+    +(GOMINE[id]?'<div class="gonote">Your earlier entry “'+esc(GOMINE[id])+'” will be replaced.</div>':'')+'<div class="gonote">Everyone can see these names.</div><button type="button" class="gobtn" data-go="famsend">Confirm</button></div>';
+  if(on.length)return'<button type="button" class="gobtn on" data-go="ask">✓ '+on.length+' of your riders going · change</button>';
+  return'<button type="button" class="gobtn" data-go="ask">'+(GOMINE[id]?'✓ You’re going · choose riders':'I’m going')+'</button>';
+}
+function goFamSend(box){
+  var id=box.getAttribute("data-gobox"),F=goFam(),mine=GOFAM[id]||{},pick={},jobs=[];
+  Array.prototype.forEach.call(box.querySelectorAll(".gofam input:checked"),function(c){pick[c.value]=1;});
+  if(!Object.keys(pick).length&&!Object.keys(mine).length&&!GOMINE[id]){box.querySelector(".goerr").textContent="Tick at least one rider";return;}
+  var btn=box.querySelector(".gobtn");btn.disabled=true;btn.textContent="Saving…";
+  function post(action,name,token){return fetch(goUrl(),{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({kind:"going",action:action,id:id,name:name,token:token})}).then(function(r){return r.json();}).then(function(j){if(!j||!j.ok||!j.list)throw new Error("not saved");GOING[id]=j.list;});}
+  F.forEach(function(k){
+    if(pick[k.rid]&&!mine[k.rid])jobs.push(function(){return post("going",k.name,k.tok).then(function(){(GOFAM[id]=GOFAM[id]||{})[k.rid]=1;});});
+    else if(!pick[k.rid]&&mine[k.rid])jobs.push(function(){return post("ungoing","",k.tok).then(function(){delete GOFAM[id][k.rid];});});
+  });
+  if(GOMINE[id])jobs.push(function(){return post("ungoing","",mkToken()).then(function(){delete GOMINE[id];});});
+  jobs.reduce(function(c,j){return c.then(j);},Promise.resolve()).then(function(){box.innerHTML=goInner(id);goPaint();})
+    .catch(function(){box.innerHTML=goInner(id);box.querySelector(".goerr").textContent="Could not save. Please try again.";});
+}
 function goInner(id,asking){
   var L=GOING[id]||[],me=GOMINE[id],h='<div class="gonum">'+(L.length?'<b>'+L.length+'</b> going':'Be the first to join')+'</div>';
   if(L.length)h+='<div class="gochips">'+L.map(function(n){return'<span>'+esc(n)+'</span>';}).join("")+'</div>';
-  if(asking)h+='<input class="goname" maxlength="60" placeholder="Rider nickname(s)" aria-label="Rider nickname" value="'+esc(goGuess())+'"><div class="gonote">Everyone can see this name.</div><button type="button" class="gobtn" data-go="send">Confirm</button>';
+  var F=goFam();
+  if(F.length)h+=goFamInner(id,F,asking);
+  else if(asking)h+='<input class="goname" maxlength="60" placeholder="Rider nickname(s)" aria-label="Rider nickname" value="'+esc(goGuess())+'"><div class="gonote">Everyone can see this name.</div><button type="button" class="gobtn" data-go="send">Confirm</button>';
   else if(me)h+='<button type="button" class="gobtn on" data-go="cancel">✓ You’re going · tap to cancel</button>';
   else h+='<button type="button" class="gobtn" data-go="ask">I’m going</button>';
   return h+'<div class="goerr" aria-live="polite"></div>';
 }
 function goBox(id){return'<div class="gobox" data-gobox="'+esc(id)+'">'+goInner(id)+'</div>';}
-function goPaint(){Array.prototype.forEach.call(document.querySelectorAll("[data-gobox]"),function(b){if(!b.querySelector(".goname"))b.innerHTML=goInner(b.getAttribute("data-gobox"));});}
+function goPaint(){Array.prototype.forEach.call(document.querySelectorAll("[data-gobox]"),function(b){if(!b.querySelector(".goname,.gofam"))b.innerHTML=goInner(b.getAttribute("data-gobox"));});}
 function goGuess(){var U=window.__cpbUser;try{return localStorage.getItem("cpb_goname")||(U&&U.name)||"";}catch(_){return(U&&U.name)||"";}}
 function goSend(box,action,name){
   var id=box.getAttribute("data-gobox"),btn=box.querySelector(".gobtn");btn.disabled=true;btn.textContent="Saving…";
@@ -4302,7 +4345,8 @@ document.addEventListener("click",function(e){
   if(act==="market"||act==="item"){var m=document.getElementById("gopop");if(m)m.remove();location.hash="#app/market";
     if(act==="item"){var iid=b.getAttribute("data-id");setTimeout(function(){if(!mkFind(iid))MKPOP.forEach(function(x){if(x.id===iid)SHARED.push(x);});mkOpen(iid);},60);}return;}
   var box=b.closest("[data-gobox]");if(!box)return;var id=box.getAttribute("data-gobox");
-  if(act==="ask"){box.innerHTML=goInner(id,true);box.querySelector(".goname").focus();}
+  if(act==="ask"){box.innerHTML=goInner(id,true);var gi=box.querySelector(".goname");if(gi)gi.focus();}
+  else if(act==="famsend")goFamSend(box);
   else if(act==="send"){var n=box.querySelector(".goname").value.trim();if(!n){box.querySelector(".goerr").textContent="Enter a rider nickname";return;}try{localStorage.setItem("cpb_goname",n);}catch(_){}goSend(box,"going",n);}
   else if(act==="cancel")goSend(box,"ungoing","");
 });
