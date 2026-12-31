@@ -5280,7 +5280,7 @@ function mrQueueLoad(){
 }
 function mrQueueHtml(){
   var p=MR.queue.filter(function(x){return x.status==="pending";}).sort(function(a,b){return a.sentAt-b.sentAt;}),a=MR.queue.filter(function(x){return x.status==="approved";}).sort(function(x,y){return y.sentAt-x.sentAt;});
-  var h='<h3>Race result submissions</h3><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>'+p.length+' waiting</b><button type="button" class="ebtn" data-act="mq-refresh">Refresh</button></div>'+(MR.qErr?'<p class="note" style="color:#ff8a80">'+esc(MR.qErr)+'</p>':'');
+  var h='<h3>Race result submissions</h3><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>'+p.length+' waiting</b><button type="button" class="ebtn" data-act="mq-refresh">Refresh</button></div>'+(p.length||MR.bulk?'<button type="button" class="btn" style="width:100%;margin-top:10px" data-act="mq-all"'+(MR.bulk?' disabled':'')+'>'+(MR.bulk?esc(MR.bulk):'✓ Approve all ('+p.length+')')+'</button>':'')+(MR.qErr?'<p class="note" style="color:#ff8a80">'+esc(MR.qErr)+'</p>':'');
   h+=p.map(function(s){return'<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">'+mrSummary(s)+(s.note?'<div class="note">Note: '+esc(s.note)+'</div>':'')+(/^https:\/\//.test(s.link||"")?'<div class="note"><a href="'+esc(s.link)+'" target="_blank" rel="noopener noreferrer">Official results link</a></div>':'')
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><button type="button" class="ebtn" data-act="mq-proof" data-sid="'+esc(s.sid)+'">View proof</button>'+(s.finish?'':'<label class="note">Place <input id="mq_pl_'+esc(s.sid)+'" value="'+esc(s.place)+'" inputmode="numeric" maxlength="3" style="width:52px;font:inherit;padding:5px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></label>')
     +'<button type="button" class="ebtn" style="background:var(--lime);color:var(--lime-ink)" data-act="mq-ok" data-sid="'+esc(s.sid)+'">Approve</button><button type="button" class="ebtn" data-act="mq-no" data-sid="'+esc(s.sid)+'">Reject</button></div></div>';}).join("");
@@ -5289,6 +5289,25 @@ function mrQueueHtml(){
 }
 function mrReview(sid,decision,extra){
   mrWithAuth(Object.assign({action:"adminReview",sid:sid,decision:decision},extra||{}),true).then(function(){return mrPull();}).then(function(){return mrQueueLoad();}).then(function(){mrRefreshViews();toast(decision==="approved"?"Approved, points added":"Updated");}).catch(function(e){toast(mrErr(e));});
+}
+/* approve every waiting result in one go; possible duplicates are left for a manual check */
+function mrApproveAll(){
+  if(MR.bulk)return;
+  function key(s){return[s.rid,s.event,s.date,s.cat].join("|").toLowerCase().replace(/\s+/g," ");}
+  var seen={},jobs=[],skip=0;
+  MR.queue.forEach(function(s){if(s.status==="approved")seen[key(s)]=1;});
+  MR.queue.filter(function(s){return s.status==="pending";}).sort(function(a,b){return a.sentAt-b.sentAt;}).forEach(function(s){
+    var i=$("mq_pl_"+s.sid),k=key(s);
+    if(seen[k]||(i&&!(/^\d{1,3}$/.test(i.value)&&+i.value>0))){skip++;return;}
+    seen[k]=1;var j={action:"adminReview",sid:s.sid,decision:"approved"};if(i)j.place=i.value;jobs.push(j);
+  });
+  var note=skip?"\n\n"+skip+" will be left waiting (possible duplicate or invalid place).":"";
+  if(!jobs.length){toast("Nothing to approve automatically"+(skip?": check the "+skip+" left (possible duplicate or invalid place)":""));return;}
+  if(!confirm("Approve "+jobs.length+" result"+(jobs.length>1?"s":"")+" and add the points?\n\nOnly continue if you have checked the proof photos."+note))return;
+  var done=0,failed=0;
+  function show(){MR.bulk="Approving "+(done+failed+1)+" of "+jobs.length+"… keep this page open";var b=document.querySelector('[data-act="mq-all"]');if(b){b.disabled=true;b.textContent=MR.bulk;}}
+  jobs.reduce(function(c,j){return c.then(function(){show();return mrWithAuth(j,true).then(function(){done++;},function(){failed++;});});},Promise.resolve())
+    .then(mrPull).catch(function(){}).then(function(){MR.bulk="";return mrQueueLoad();}).then(function(){mrRefreshViews();toast("Approved "+done+(failed?", "+failed+" failed (still waiting)":"")+(skip?", "+skip+" left to check":""));});
 }
 var mrViewAdmin0=viewAdmin;
 viewAdmin=function(){if(!mrOn())return mrViewAdmin0();if(!MR.qLoaded)setTimeout(mrQueueLoad,0);return mrQueueHtml()+mrViewAdmin0();};
@@ -5392,6 +5411,8 @@ document.addEventListener("click",function(e){
   else if(act==="ms-again"){var s=MR.mine.filter(function(x){return x.sid===sid;})[0];if(s)mrSubmitForm(s.rid,s);}
   else if(!ADMIN)return;
   else if(act==="mq-refresh")mrQueueRefresh(a);
+  else if(act==="mq-all")mrApproveAll();
+  else if(MR.bulk&&/^mq-(ok|no|undo)$/.test(act))toast("Please wait, approving all");
   else if(act==="mq-proof"){mrWithAuth({action:"proof",sid:sid},true).then(function(j){modal('<h2 class="mh">Proof</h2><img src="'+esc(j.data)+'" alt="Proof photo" style="width:100%;border-radius:12px"><button type="button" class="btn s" data-act="close" style="margin-top:10px">Close</button>');}).catch(function(x){toast(mrErr(x));});}
   else if(act==="mq-ok"){var i=$("mq_pl_"+sid),extra={};if(i){if(!(/^\d{1,3}$/.test(i.value)&&+i.value>0)){toast("Enter a valid place");return;}extra.place=i.value;}mrReview(sid,"approved",extra);}
   else if(act==="mq-no"){var why=prompt("Reason (the parent will see this)","Proof does not show the result");if(why!==null)mrReview(sid,"rejected",{reason:why});}
