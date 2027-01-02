@@ -308,6 +308,22 @@ header .wrap{position:relative}
 #pbgBox{position:fixed;inset:0;z-index:10000;background:#14233d;color:#fff;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
 #pbgBox .pbg-bar{display:flex;justify-content:space-between;align-items:center;padding:8px 12px}
 #pbgBox .pbg-bar button{border:1px solid #fff;background:none;color:#fff;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+#pbgBox .pbg-note{text-align:center;font-weight:800;color:var(--lime);padding:0 12px 4px}
+#pbgBox .pbg-note:empty{display:none}
+#pbgBox .pbg-over{position:absolute;left:0;right:0;bottom:0;top:calc(54px + env(safe-area-inset-top,0px));background:#14233d;overflow:auto;padding:14px}
+#pbgBox [hidden]{display:none}
+#pbgBox .pbg-card{max-width:420px;margin:0 auto;background:#fff;color:#14233d;border:4px solid #111;border-radius:6px;padding:14px;text-align:center}
+#pbgBox .pbg-card h2{margin:4px 0}
+#pbgBox .pbg-card .who{font-size:30px;overflow-wrap:anywhere}
+#pbgBox .pbg-card button{font:inherit;font-weight:800;color:#14233d;background:#fff;border:3px solid #111;border-radius:10px;padding:10px;width:100%;margin-top:8px;cursor:pointer}
+#pbgBox .pbg-card button.go{background:#ffcf24}
+#pbgBox .pbg-seg{display:flex;flex-wrap:wrap;gap:6px}
+#pbgBox .pbg-seg button{flex:1;width:auto;font-size:12px}
+#pbgBox .pbg-card .pbg-seg button[aria-pressed="true"]{background:#14233d;color:#fff}
+#pbgBox table{width:100%;border-collapse:collapse;text-align:left;margin-top:8px}
+#pbgBox td{padding:6px;border-bottom:1px solid #dde1ea}
+#pbgBox td:last-child{text-align:right;font-weight:800;white-space:nowrap}
+#pbgBox tr.me td{background:#b7e000}
 #pbgBox iframe{flex:1;width:100%;border:0;min-height:0}
 #pbgBox .pbg-msg{margin:auto;padding:24px;text-align:center}
 #cpbMusic{position:fixed;left:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;display:none;align-items:center;gap:6px;border-radius:999px;padding:0 8px 0 6px;height:46px;background:var(--hero);color:var(--hero-ink);font-size:12px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.35)}
@@ -5607,6 +5623,47 @@ render=function(){var r=cpbRender.apply(this,arguments);try{cpbSync();}catch(_){
   }
   window.__pbGame={button:function(){return'<div class="pbg">'+inner(hidden())+'</div>';}};
   function close(){if(box){box.remove();box=null;document.documentElement.style.overflow="";}}
+  /* ---- welcome card and Top 10 ---- */
+  var data=null,note="",sel="",tab="full",view="";
+  function nick(id){var r=byId[id];return r?(r.nick||r.name||id):id;}
+  function secs(ms){return(ms/1000).toFixed(2)+" s";}
+  function api(body){return creds().then(function(c){for(var k in body)c[k]=body[k];return fetch("/scores",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(c)});})
+    .then(function(r){return r.json().catch(function(){return{};}).then(function(j){if(!r.ok||!j.boards)throw new Error(j.error||"Top 10 is not switched on yet.");return j;});});}
+  function got(j){data=j;note="";if(j.mine.indexOf(sel)<0)sel=j.mine[0]||"";}
+  function rank(m){var l=data?data.boards[m]:[];for(var i=0;i<l.length;i++)if(l[i].rid===sel)return{n:i+1,ms:l[i].ms};return null;}
+  function staffName(){return typeof ADMIN!=="undefined"&&ADMIN?"Admin":typeof COACH!=="undefined"&&COACH?"Coach":"";}
+  function row(x,i){return'<tr'+(x.rid===sel?' class="me"':'')+'><td>'+(i+1)+'</td><td>'+esc(nick(x.rid))+'</td><td>'+secs(x.ms)+'</td></tr>';}
+  function card(){
+    if(!box)return;var el=box.querySelector(".pbg-over");
+    el.hidden=!view;if(!view)return;
+    var h="",st=staffName();
+    if(view==="hi"){
+      var mine=data?data.mine:[];
+      h='<small>Welcome,</small><h2 class="who">'+esc(st||(sel?nick(sel):"rider"))+'!</h2>';
+      if(mine.length>1)h+='<p>Who is playing?</p><div class="pbg-seg">'+mine.map(function(id){return'<button type="button" data-pbg="who" data-v="'+esc(id)+'" aria-pressed="'+(id===sel)+'">'+esc(nick(id))+'</button>';}).join("")+'</div>';
+      if(st)h+='<p>'+st+' times are not ranked.</p>';
+      else if(data)h+=[["full","Full track"],["start","Start & 1st corner"]].map(function(m){var r=rank(m[0]);return'<p>'+m[1]+': '+(r?'<b>'+secs(r.ms)+'</b> \u00b7 rank <b>'+r.n+'</b>':'no time yet')+'</p>';}).join("");
+      else h+='<p>'+esc(note||"Loading your best times\u2026")+'</p>';
+      h+='<button type="button" class="go" data-pbg="resume">\u25b6 Play</button><button type="button" data-pbg="top">\ud83c\udfc6 Top 10</button>';
+    }else{
+      var list=data?data.boards[tab].slice(0,10):[];
+      h='<h2>\ud83c\udfc6 Top 10 fastest</h2><div class="pbg-seg">'+[["full","Full track"],["start","Start & 1st corner"]].map(function(m){return'<button type="button" data-pbg="tab" data-v="'+m[0]+'" aria-pressed="'+(tab===m[0])+'">'+m[1]+'</button>';}).join("")+'</div>'
+        +(list.length?'<table>'+list.map(row).join("")+'</table>':'<p>'+esc(note||(data?"No times yet. Be the first!":"Loading\u2026"))+'</p>')
+        +'<button type="button" class="go" data-pbg="resume">\u25b6 Back to game</button>';
+    }
+    el.innerHTML='<div class="pbg-card">'+h+'</div>';
+  }
+  function load(){var me0=box;api({action:"board"}).then(function(j){if(box!==me0)return;got(j);card();}).catch(function(e){if(box!==me0)return;note=e.message;card();});}
+  function flash(t){var n=box&&box.querySelector(".pbg-note");if(n)n.textContent=t;}
+  window.addEventListener("message",function(e){
+    var f=box&&box.querySelector("iframe"),d=e.data;
+    if(!f||e.source!==f.contentWindow||!d||d.pbg!=="lap")return;
+    tab=d.full?"full":"start";
+    if(staffName()||!sel)return;
+    var me0=box,ms=d.ms,mode=tab;
+    api({action:"submit",rid:sel,mode:mode,ms:ms}).then(function(j){if(box!==me0)return;got(j);var r=rank(mode);flash((j.improved?"New best ":"Time ")+secs(ms)+(r?" \u00b7 rank "+r.n:""));})
+      .catch(function(err){if(box===me0)flash("Time not saved. "+err.message);});
+  });
   function creds(){
     var staff=(typeof ADMIN!=="undefined"&&ADMIN)||(typeof COACH!=="undefined"&&COACH);
     if(staff){var c=asmCreds();return c?Promise.resolve({staff:c}):Promise.reject(new Error("Please log out and log in again."));}
@@ -5617,13 +5674,14 @@ render=function(){var r=cpbRender.apply(this,arguments);try{cpbSync();}catch(_){
     close();
     try{if(cpbAudio&&!cpbAudio.paused){cpbUserPaused=true;cpbAudio.pause();}}catch(_){}
     var me=box=document.createElement("div");box.id="pbgBox";box.setAttribute("role","dialog");box.setAttribute("aria-label","Pushbike Game");
-    box.innerHTML='<div class="pbg-bar"><b>Pushbike Game</b><button type="button" data-pbg="close">\u2715 Close</button></div><p class="pbg-msg">Loading game\u2026</p>';
+    box.innerHTML='<div class="pbg-bar"><b>Pushbike Game</b><span><button type="button" data-pbg="top">\ud83c\udfc6 Top 10</button> <button type="button" data-pbg="close">\u2715 Close</button></span></div><div class="pbg-note" aria-live="polite"></div><p class="pbg-msg">Loading game\u2026</p><div class="pbg-over" hidden></div>';
+    data=null;note="";sel="";tab="full";view="";
     document.body.appendChild(box);document.documentElement.style.overflow="hidden";
     creds().then(function(c){return fetch("/game",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(c)});})
     .then(function(r){return r.text().then(function(t){
       if(r.ok&&/^\s*<!doctype html/i.test(t))return t;
       var m="";try{m=JSON.parse(t).error;}catch(_){}throw new Error(m||"The game is not available on this site yet.");});})
-    .then(function(html){if(box!==me)return;var f=document.createElement("iframe");f.title="Pushbike Game";f.allow="autoplay; fullscreen";f.srcdoc=html;me.replaceChild(f,me.querySelector(".pbg-msg"));})
+    .then(function(html){if(box!==me)return;var f=document.createElement("iframe");f.title="Pushbike Game";f.allow="autoplay; fullscreen";f.srcdoc=html;me.replaceChild(f,me.querySelector(".pbg-msg"));view="hi";card();load();})
     .catch(function(e){if(box!==me)return;me.querySelector(".pbg-msg").textContent=/fetch|network|load failed/i.test(e.message)?"Could not load the game. Check your connection.":e.message;});
   }
   document.addEventListener("click",function(e){
@@ -5631,6 +5689,10 @@ render=function(){var r=cpbRender.apply(this,arguments);try{cpbSync();}catch(_){
     e.preventDefault();e.stopPropagation();
     var a=t.getAttribute("data-pbg");
     if(a==="play")open();else if(a==="close")close();
+    else if(a==="top"){view="top";card();if(data||note)load();}
+    else if(a==="resume"){view="";card();}
+    else if(a==="tab"){tab=t.getAttribute("data-v");card();}
+    else if(a==="who"){sel=t.getAttribute("data-v");card();}
     else{try{localStorage.setItem(KEY,a==="hide"?"1":"0");}catch(_){}t.closest(".pbg").innerHTML=inner(a==="hide");}
   },true);
   window.addEventListener("hashchange",close);
