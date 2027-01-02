@@ -3015,7 +3015,7 @@ function boardHtml(team,grp,gattr){
   var h='<div class="seg">'+pill("Overall",grp==null,gattr+'="all"')+GROUPS.map(function(g){return pill(gLabel(g),grp===g,gattr+'="'+g+'"');}).join("")+'</div>';
   if(ranked.length){
     var t=ranked[0];
-    h+='<div class="pole"><span class="tag">POLE POSITION</span><div class="pts"><b>'+t.pts+'</b><span>POINTS</span></div><div class="prow">'+(picOf(t.r)?'<div class="pav"><img src="'+picOf(t.r)+'" alt=""></div>':'<div class="pav lockd">'+sil()+'</div>')+'<div><h2>'+esc(t.r.nick)+'</h2><div class="sub">'+(grp==null?"Overall 2026":gLabel(grp))+' · '+t.pod+' podiums · '+t.races+' races</div></div></div></div>';
+    h+='<div class="pole"><span class="tag">POLE POSITION</span><div class="pts"><b>'+t.pts+'</b><span>POINTS</span></div><div class="prow">'+(picOf(t.r)?'<div class="pav"><img src="'+picOf(t.r)+'" alt=""></div>':'<div class="pav lockd">'+sil()+'</div>')+'<div><h2>'+esc(t.r.nick)+'</h2><div class="sub">'+(grp==null?"Overall "+SEASON:gLabel(grp))+' · '+t.pod+' podiums · '+t.races+' races</div></div></div></div>';
     if(ranked.length>=3){
       var o=[ranked[1],ranked[0],ranked[2]],cl=["p2","p1","p3"],mj=["🥈","🥇","🥉"];
       h+='<div class="podium">'+o.map(function(s,i){return '<div class="pod '+cl[i]+'" data-r="'+s.r.id+'"><div class="ph">'+photo(s.r,i===1?132:104)+'<span class="mb">'+mj[i]+'</span></div><div class="n">'+esc(s.r.nick)+'</div><b>'+s.pts+'</b><div class="s">'+(s.r.pic?'pts':'pts')+'</div></div>';}).join("")+'</div>';
